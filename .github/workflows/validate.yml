@@ -5,7 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main, dev]
-    paths: ['.github/**', 'default.json', 'renovate.json']
+    paths: ['desktop/**', '.github/**', 'default.json', 'renovate.json']
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,7 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -shellcheck="" -pyflakes="" -ignore 'label "ubuntu-26.04" is unknown' -ignore 'unexpected key "queue" for "concurrency" section'
+          if test -d desktop; then for script in desktop/*.sh; do sh -n "$script"; done; fi
           if test -f .github/scripts/check-infra.sh; then sh .github/scripts/check-infra.sh; fi
           for file in renovate.json default.json; do
             if test -f "$file"; then jq -e 'type == "object"' "$file"; fi

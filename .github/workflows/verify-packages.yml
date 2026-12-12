@@ -28,6 +28,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          sparse-checkout: desktop
+          persist-credentials: false
       - name: Install only the test compositors and package manager
         env:
           FORMAT: ${{ matrix.format }}
@@ -69,10 +76,16 @@ jobs:
           else
             package="$RUNNER_TEMP/package/${{ inputs.app }}-x86_64.AppImage"
           fi
+          script=packaging/tests/gui.sh
+          if test -f .github/desktop.env; then
+            . .github/desktop.env
+            export X11_TITLE
+            script=shared-ci/desktop/gui.sh
+          fi
           if [ "$SESSION" = x11 ]; then
-            dbus-run-session -- xvfb-run -a sh packaging/tests/gui.sh "$FORMAT" "$SESSION" "$package"
+            dbus-run-session -- xvfb-run -a sh "$script" "$FORMAT" "$SESSION" "$package"
           else
-            dbus-run-session -- sh packaging/tests/gui.sh "$FORMAT" "$SESSION" "$package"
+            dbus-run-session -- sh "$script" "$FORMAT" "$SESSION" "$package"
           fi
   gear-lever:
     runs-on: ubuntu-26.04

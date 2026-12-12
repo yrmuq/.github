@@ -56,6 +56,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INCLUDE_FLATPAK: ${{ inputs.include_flatpak }}
         run: '"$DIST_TOOLS" dev-needed'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          sparse-checkout: desktop
+          persist-credentials: false
+      - name: Load desktop test settings
+        run: |
+          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
+          if test -f .github/desktop.env; then cat .github/desktop.env >> "$GITHUB_ENV"; fi
       - uses: ./.github/actions/setup
         if: steps.plan.outputs.needed == 'true'
         with:
@@ -67,6 +78,7 @@ jobs:
         run: |
           sh packaging/appimage/build.sh
           sh packaging/appimage/check.sh
+          sh shared-ci/desktop/inspect.sh dist/*-x86_64.AppImage
       - if: steps.plan.outputs.needed == 'true' && inputs.include_flatpak
         run: |
           sh packaging/flatpak/build.sh x86_64 test
