@@ -1,0 +1,12 @@
+name: Integrate shared changes
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  actions: write
+jobs:
+  sync:
+    uses: ./.github/workflows/sync-dev.yml
+    with:
+      build: false

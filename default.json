@@ -1,33 +1,56 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
-  "baseBranchPatterns": ["main"],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "baseBranchPatterns": [
+    "main"
+  ],
   "timezone": "Etc/UTC",
-  "schedule": ["* 9 * * 5"],
+  "schedule": [
+    "* 9 * * 5"
+  ],
   "automergeType": "pr",
   "platformAutomerge": true,
   "pruneBranchAfterAutomerge": true,
   "packageRules": [
     {
-      "matchPackageNames": ["*"],
+      "matchPackageNames": [
+        "*"
+      ],
       "groupName": "weekly non-major dependencies",
-      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
       "automerge": true
     },
     {
-      "matchUpdateTypes": ["major"],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "groupName": null,
       "automerge": false
     },
     {
-      "matchManagers": ["github-actions"],
-      "matchPackageNames": ["yrmuq/.github", "yrmuq/.github/**"],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "yrmuq/.github",
+        "yrmuq/.github/**"
+      ],
       "enabled": false
     }
   ],
   "vulnerabilityAlerts": {
     "enabled": true,
-    "schedule": ["* 9 * * 5"],
-    "automerge": false
+    "schedule": [
+      "* 9 * * 5"
+    ]
   }
 }
