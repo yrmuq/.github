@@ -75,6 +75,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ steps.source.outputs.source }}
         run: node packaging/security/premerge.mjs "$SOURCE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          sparse-checkout: desktop
+          persist-credentials: false
+      - name: Load desktop test settings
+        run: |
+          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
+          if test -f .github/desktop.env; then cat .github/desktop.env >> "$GITHUB_ENV"; fi
       - uses: ./.github/actions/setup
         if: steps.prepare.outputs.ready == 'true'
         with:
@@ -92,6 +103,7 @@ jobs:
         if: steps.prepare.outputs.ready == 'true'
         run: |
           sh packaging/release/build.sh
+          sh shared-ci/desktop/inspect.sh dist/*-x86_64.AppImage
           sh packaging/flatpak/publish.sh
           "$DIST_TOOLS" write-checksums
           sh packaging/flatpak/check.sh
@@ -164,11 +176,13 @@ jobs:
           name: pages-checksums
           path: ${{ runner.temp }}
       - name: Verify the deployed signed Flatpak repository
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.page_url }}
         run: |
           cd "$RUNNER_TEMP"
           for file in summary summary.sig "$KEY_FILE"; do
             curl --fail --location --retry 10 --retry-all-errors --retry-delay 5 \
-              "${{ steps.pages.outputs.page_url }}/$file" -o "$file"
+              "${PAGES_URL%/}/$file" -o "$file"
           done
           sha256sum -c pages.sha256
       - name: Publish stable release and sync versions
