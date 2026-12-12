@@ -1,0 +1,93 @@
+name: Verify published desktop packages
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+      app_id:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-26.04
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [appimage, flatpak]
+        session: [wayland, x11]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install only the test compositors and package manager
+        env:
+          FORMAT: ${{ matrix.format }}
+          SESSION: ${{ matrix.session }}
+        run: |
+          set -- dbus-daemon
+          if [ "$SESSION" = x11 ]; then
+            set -- "$@" xvfb xauth x11-utils
+          else
+            set -- "$@" weston
+          fi
+          if [ "$FORMAT" = flatpak ]; then set -- "$@" flatpak; fi
+          sh packaging/tests/install-ci-tools.sh "$@"
+      - name: Download the published package and verify its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS
+          if [ "$FORMAT" = flatpak ]; then
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p ${{ inputs.app }}.flatpakref
+            grep -Fx "$(sha256sum ${{ inputs.app }}.flatpakref)" SHA256SUMS
+            flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+            flatpak install --user --noninteractive ./${{ inputs.app }}.flatpakref
+          else
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p ${{ inputs.app }}-x86_64.AppImage
+            grep -Fx "$(sha256sum ${{ inputs.app }}-x86_64.AppImage)" SHA256SUMS
+            chmod +x ${{ inputs.app }}-x86_64.AppImage
+          fi
+      - name: Launch without the other display server
+        env:
+          FORMAT: ${{ matrix.format }}
+          SESSION: ${{ matrix.session }}
+        run: |
+          if [ "$FORMAT" = flatpak ]; then
+            package=${{ inputs.app_id }}
+          else
+            package="$RUNNER_TEMP/package/${{ inputs.app }}-x86_64.AppImage"
+          fi
+          if [ "$SESSION" = x11 ]; then
+            dbus-run-session -- xvfb-run -a sh packaging/tests/gui.sh "$FORMAT" "$SESSION" "$package"
+          else
+            dbus-run-session -- sh packaging/tests/gui.sh "$FORMAT" "$SESSION" "$package"
+          fi
+  gear-lever:
+    runs-on: ubuntu-26.04
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sh packaging/tests/install-ci-tools.sh dbus-daemon flatpak xvfb xauth
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub it.mijorus.gearlever
+      - name: Verify the embedded update sources with Gear Lever
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dbus-run-session -- xvfb-run -a node packaging/tests/gear-lever.mjs
