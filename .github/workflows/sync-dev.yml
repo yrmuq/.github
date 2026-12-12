@@ -1,0 +1,58 @@
+name: Sync main to dev
+on:
+  workflow_call:
+    inputs:
+      build:
+        type: boolean
+        default: true
+      release:
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: main-to-dev
+  queue: max
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2; do
+            git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main refs/heads/dev:refs/remotes/origin/dev
+            before=$(git rev-parse origin/dev)
+            if git merge-base --is-ancestor origin/main "$before"; then break; fi
+            git switch --detach "$before"
+            if ! git merge --no-ff origin/main -m 'Merge main into dev'; then
+              git merge --abort
+              exit 1
+            fi
+            if git push origin HEAD:refs/heads/dev; then
+              if [ "$BUILD" = true ] && [ "$RELEASE" = false ]; then
+                filters=(':(exclude)README.md' ':(exclude)VERSION' ':(exclude).trivyignore.yaml' ':(exclude)renovate.json' ':(exclude).github/**' ':(exclude)docs/**' ':(exclude)chit/**' ':(exclude)assets/**')
+                if ! git diff --quiet "$before" HEAD -- . "${filters[@]}" && ! git diff --quiet origin/main HEAD -- . "${filters[@]}"; then
+                  gh workflow run dev.yml --ref dev
+                fi
+              fi
+              break
+            fi
+            test "$attempt" = 1
+          done
+          if [ "$RELEASE" = true ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.draft and .tag_name=="dev")|.id' |
+            while read -r id; do
+              gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.draft and .tag_name=="dev"' | grep -Fx true
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            done
+          fi
