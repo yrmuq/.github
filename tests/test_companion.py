@@ -62,3 +62,20 @@ class Distribution(unittest.TestCase):
             file.write_text('{}')
             with self.assertRaises(ValueError):
                 registry.verified_targets(*args)
+
+    def test_archive_layout(self):
+        import tempfile
+        from registry import archive_folder
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('metadata.json','image.tar'):
+                (root/name).touch()
+            self.assertEqual(archive_folder(root,'default','amd64',1),root)
+            with self.assertRaises(ValueError):
+                archive_folder(root,'default','amd64',2)
+            nested = root/'oci-default-amd64'
+            nested.mkdir()
+            for name in ('metadata.json','image.tar'):
+                (root/name).rename(nested/name)
+            for count in (1,2):
+                self.assertEqual(archive_folder(root,'default','amd64',count),nested)

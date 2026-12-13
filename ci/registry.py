@@ -7,6 +7,16 @@ from assets import digest, digests, repo
 from project import require, run
 
 
+def archive_folder(root, variant, arch, count):
+    # download-artifact flattens a single match even with merge-multiple disabled.
+    folder = root / f'oci-{variant}-{arch}'
+    if count == 1 and not folder.exists():
+        folder = root
+    require(all((folder / f).is_file() and not (folder / f).is_symlink()
+                for f in ('metadata.json', 'image.tar')), 'Missing OCI files')
+    return folder
+
+
 def manifests(image, tag):
     raw=run('skopeo','inspect','--no-creds','--raw',f'docker://{image}:{tag}')
     return sorted(image+'@'+m['digest'] for m in json.loads(raw)['manifests'])

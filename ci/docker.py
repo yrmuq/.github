@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
-from registry import check_pull, manifests
+from registry import archive_folder, check_pull, manifests
 from assets import api, digest, repo
 from project import output, read, require, run
 
@@ -58,7 +58,7 @@ def publish():
             if target['variant']!=variant:
                 continue
             arch=target['arch']
-            folder=Path('images')/f'oci-{variant}-{arch}'
+            folder=archive_folder(Path('images'), variant, arch, len(matrix()))
             item=json.loads((folder/'metadata.json').read_text())
             tar=folder/'image.tar'
             require((variant,arch,commit,digest(tar))==(item['variant'],item['arch'],item['commit'],item['archive']),'Image mismatch')
