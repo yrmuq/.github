@@ -5,7 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main, dev]
-    paths: ['desktop/**', '.github/**', 'default.json', 'renovate.json']
+    paths: ['ci/**', 'tests/**', 'security/**', 'desktop/**', '.github/**', 'default.json', 'renovate.json']
 permissions:
   contents: read
 jobs:
@@ -25,3 +25,21 @@ jobs:
           for file in renovate.json default.json; do
             if test -f "$file"; then jq -e 'type == "object"' "$file"; fi
           done
+      - if: github.repository == 'yrmuq/.github'
+        run: |
+          python3 ci/project.py validate
+          python3 -m unittest discover -s tests
+          node --test tests/distribution.mjs
+          npm install --prefix "$RUNNER_TEMP/validator" --no-audit --no-fund --ignore-scripts renovate@45.30.3
+          export RENOVATE_X_IGNORE_RE2=true
+          "$RUNNER_TEMP/validator/node_modules/.bin/renovate-config-validator" --no-global default.json
+          node tests/renovate.mjs "$RUNNER_TEMP/validator/node_modules/renovate"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.repository != 'yrmuq/.github'
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          persist-credentials: false
+      - if: github.repository != 'yrmuq/.github'
+        run: python3 shared-ci/ci/project.py plan

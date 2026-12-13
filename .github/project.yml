@@ -1,0 +1,10 @@
+profile: infrastructure
+name: SharedCI
+id: yrmuq.github
+ecosystem: actions
+architectures: []
+formats: []
+versions: []
+inputs: [default.json, renovate.json]
+commands:
+  check: python3 -m unittest discover -s tests

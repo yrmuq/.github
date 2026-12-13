@@ -1,67 +1,39 @@
-name: Check
-
+name: Check project
 on:
   workflow_call:
 permissions:
   contents: read
-
-concurrency:
-  group: desktop-check-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
-  source:
+  plan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 100
+    outputs:
+      revision: ${{ steps.plan.outputs.revision }}
+      targets: ${{ steps.plan.outputs.targets }}
+      profile: ${{ steps.plan.outputs.profile }}
+      name: ${{ steps.plan.outputs.name }}
+      ecosystem: ${{ steps.plan.outputs.ecosystem }}
+      architectures: ${{ steps.plan.outputs.architectures }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
           persist-credentials: false
-      - run: sh .github/scripts/check-infra.sh
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: yrmuq/.github
-          ref: main
+          ref: ${{ 'main' }}
           path: shared-ci
-          sparse-checkout: desktop
           persist-credentials: false
-      - name: Load desktop test settings
-        run: |
-          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
-          if test -f .github/desktop.env; then cat .github/desktop.env >> "$GITHUB_ENV"; fi
-      - uses: ./.github/actions/setup
-        with:
-          cache: check
-          flatpak: ${{ github.base_ref == 'main' && 'test' || '' }}
-      - run: sh packaging/check.sh
-      - if: github.base_ref == 'main'
-        run: |
-          sh packaging/appimage/build.sh
-          sh packaging/appimage/check.sh
-          sh shared-ci/desktop/inspect.sh dist/*-x86_64.AppImage
-          sh packaging/flatpak/build.sh x86_64 test
-          sh packaging/tests/native-flatpak.sh test
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.base_ref == 'main'
-        with:
-          name: checked-appimage
-          path: dist/*-x86_64.AppImage
-          if-no-files-found: error
-  smoke:
-    needs: source
-    if: github.base_ref == 'main'
-    uses: yrmuq/.github/.github/workflows/appimage-smoke.yml@main
+      - id: plan
+        run: python3 shared-ci/ci/project.py plan
+  packages:
+    needs: plan
+    if: needs.plan.outputs.targets != '[]' && needs.plan.outputs.profile != 'docker'
+    uses: ./.github/workflows/packages.yml
     with:
-      artifact: checked-appimage
-  check:
-    if: always() && !cancelled()
-    needs: [source, smoke]
-    runs-on: ubuntu-26.04
-    steps:
-      - env:
-          SOURCE: ${{ needs.source.result }}
-          SMOKE: ${{ needs.smoke.result }}
-          BASE: ${{ github.base_ref }}
-        run: |
-          test "$SOURCE" = success
-          if [ "$BASE" = main ]; then test "$SMOKE" = success; fi
+      source: ${{ github.sha }}
+      revision: ${{ needs.plan.outputs.revision }}
+      targets: ${{ needs.plan.outputs.targets }}
+      architectures: ${{ needs.plan.outputs.architectures }}
+      mode: check

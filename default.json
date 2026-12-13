@@ -1,56 +1,72 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
-  ],
-  "baseBranchPatterns": [
-    "main"
-  ],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "baseBranchPatterns": ["main"],
   "timezone": "Etc/UTC",
-  "schedule": [
-    "* 9 * * 5"
-  ],
+  "schedule": ["* 6-13 * * 5"],
+  "automerge": false,
   "automergeType": "pr",
   "platformAutomerge": true,
   "pruneBranchAfterAutomerge": true,
   "packageRules": [
     {
-      "matchPackageNames": [
-        "*"
-      ],
-      "groupName": "weekly non-major dependencies",
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "automerge": true
-    },
-    {
-      "matchUpdateTypes": [
-        "major"
-      ],
+      "matchPackageNames": ["*"],
       "groupName": null,
       "automerge": false
     },
     {
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchPackageNames": [
-        "yrmuq/.github",
-        "yrmuq/.github/**"
-      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchIsBreaking": false,
+      "groupName": "weekly compatible dependencies",
+      "automerge": true
+    },
+    {
+      "matchUpdateTypes": ["pinDigest", "digest", "pin"],
+      "groupName": "weekly compatible dependencies",
+      "automerge": true
+    },
+    {
+      "matchUpdateTypes": ["major"],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "matchIsBreaking": true,
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0[.]/",
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "matchUpdateTypes": ["patch"],
+      "matchCurrentVersion": "/^v?0[.]0[.]/",
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "matchFileNames": ["third_party/**", "vendor/**"],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "matchDatasources": ["docker"],
+      "pinDigests": true
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["yrmuq/.github", "yrmuq/.github/**"],
       "enabled": false
     }
   ],
   "vulnerabilityAlerts": {
     "enabled": true,
-    "schedule": [
-      "* 9 * * 5"
-    ]
+    "schedule": ["at any time"],
+    "groupName": null,
+    "prCreation": "immediate",
+    "dependencyDashboardApproval": false
   }
 }

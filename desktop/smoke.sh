@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 session=${1:?display server required}
-set -- "$PWD"/dist/*-x86_64.AppImage
+set -- "$PWD"/dist/*-$(uname -m).AppImage
 test "$#" = 1 && test -f "$1" || exit 1
 package=$1
 . /etc/os-release

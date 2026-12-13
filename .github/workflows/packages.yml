@@ -1,0 +1,101 @@
+name: Build and verify packages
+on:
+  workflow_call:
+    inputs:
+      source: {type: string, required: true}
+      revision: {type: string, required: true}
+      mode: {type: string, required: true}
+      targets: {type: string, required: true}
+      architectures: {type: string, default: '["x86_64"]'}
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        format: ${{ fromJSON(inputs.targets) }}
+        arch: ${{ fromJSON(inputs.architectures) }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 85
+    concurrency:
+      group: package-${{ inputs.mode }}-${{ github.ref }}-${{ matrix.arch }}-${{ matrix.format }}
+      cancel-in-progress: ${{ inputs.mode == 'check' }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      CHANNEL: ${{ inputs.mode == 'stable' && 'stable' || 'test' }}
+      FORMAT: ${{ matrix.format }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - id: project
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ inputs.source }}"
+          python3 shared-ci/ci/project.py plan
+          echo "APP_NAME=$(yq -r '.name' .github/project.yml)" >> "$GITHUB_ENV"
+          echo "X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)" >> "$GITHUB_ENV"
+          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
+      - id: previous
+        if: inputs.mode == 'dev' && matrix.format == 'appimage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 shared-ci/ci/assets.py reuse
+      - name: Set up Cargo projects
+        id: tool
+        if: steps.previous.outputs.reuse != 'true' && steps.project.outputs.ecosystem == 'cargo'
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          echo "version=$(rustc -vV | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.tool.outputs.version != '' && matrix.format != 'flatpak'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ hashFiles('Cargo.lock','Cargo.toml','.github/project.yml') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.format == 'flatpak'
+        with:
+          path: |
+            ~/.local/share/flatpak
+            ~/.cache/flatpak
+            .flatpak-builder
+          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ hashFiles('**/*.lock','.github/project.yml','shared-ci/desktop/platform.env','packaging/flatpak/*.json') }}
+      - if: steps.previous.outputs.reuse != 'true' && steps.project.outputs.profile == 'desktop'
+        run: sh shared-ci/desktop/setup.sh
+      - if: steps.previous.outputs.reuse != 'true'
+        run: |
+          if [ "$FORMAT" != flatpak ]; then python3 shared-ci/ci/project.py run check; fi
+          python3 shared-ci/ci/project.py run "$FORMAT"
+          case "$FORMAT" in
+            appimage) sh shared-ci/desktop/inspect.sh "dist/$APP_NAME-$ARCH.AppImage" ;;
+            flatpak)
+              if [ "$CHANNEL" = test ]; then python3 shared-ci/ci/project.py run test; fi ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.arch }}-${{ matrix.format }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+  smoke:
+    needs: build
+    if: contains(fromJSON(inputs.targets), 'appimage')
+    uses: ./.github/workflows/appimage-smoke.yml
+    with:
+      artifact: package-x86_64-appimage
+      revision: ${{ inputs.revision }}
+      source: ${{ inputs.source }}
+      architectures: ${{ inputs.architectures }}

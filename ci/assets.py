@@ -1,0 +1,128 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+from project import git, read, require, run, output
+
+repo = os.getenv('GITHUB_REPOSITORY')
+sha = os.getenv('GITHUB_SHA')
+dist = Path('dist')
+
+
+def api(path, method='GET', data=None):
+    args = ['gh','api',f'repos/{repo}/{path}','--method',method]
+    if data is not None:
+        args += ['--input','-']
+    return json.loads(run(*args, input=json.dumps(data)) or 'null')
+
+
+def releases():
+    return sum(json.loads(run('gh','api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100')), [])
+
+
+def digest(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size, f'Invalid asset {path}')
+    with path.open('rb') as f:
+        return 'sha256:' + hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def digests(release):
+    return {a['name']:a['digest'] for a in release['assets'] if a['state'] == 'uploaded'}
+
+
+def files(p, stable=False):
+    if p['profile'] != 'desktop':
+        names = p['assets']
+    else:
+        names = []
+        for arch in p['architectures'] if stable else ['x86_64']:
+            base = f"{p['name']}-{arch}."
+            names.append(base + 'AppImage')
+            if stable or os.getenv('FLATPAK') == 'true':
+                names.append(base + 'flatpak')
+            if stable:
+                names.append(base + 'AppImage.zsync')
+        if stable:
+            names.append(p['name']+'.flatpakref')
+    require(names and all(Path(n).name == n and not n.startswith('-') for n in names), 'Asset names')
+    return {n:digest(dist/n) for n in names}
+
+
+def upload(release, expected):
+    rid = release['id']
+    tag = release['tag_name']
+    current = api(f'releases/{rid}')
+    require(current['draft'] and current['tag_name'] == tag, 'Release changed')
+    old = digests(current)
+    for name, value in expected.items():
+        if old.get(name) != value:
+            sp.run(['gh','release','upload',tag,str(dist/name),'--repo',repo,'--clobber'],check=True)
+    for a in current['assets']:
+        if a['name'] not in expected:
+            api(f"releases/assets/{a['id']}", 'DELETE')
+    actual = api(f'releases/{rid}')
+    require(digests(actual) == expected and actual['draft'], 'GitHub asset digest mismatch')
+    print(actual['html_url'])
+
+
+def reusable(p, release, revision):
+    if not release or not release['draft'] or release['target_commitish'] != sha:
+        return False
+    try:
+        info = json.loads(release['body'])
+        name = p['name']+'-x86_64.AppImage'
+        return (info['source'] == sha and info['shared'] == revision
+                and info['assets'][name] == digests(release)[name]
+                and info['run'] and api(f"actions/runs/{int(info['run'])}")['conclusion'] == 'success')
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def dev(p, mode):
+    candidates = [r for r in releases() if r['tag_name']=='dev']
+    require(len(candidates) <= 1, 'Multiple development drafts')
+    draft = candidates[0] if candidates else None
+    require(not draft or draft['draft'], 'dev is already public')
+    revision = git('-C', str(Path(__file__).resolve().parents[1]),'rev-parse','HEAD')
+    if mode == 'reuse':
+        if reusable(p, draft, revision):
+            name = p['name']+'-x86_64.AppImage'
+            item = next(a for a in draft['assets'] if a['name']==name)
+            dist.mkdir(exist_ok=True)
+            with (dist/name).open('wb') as f:
+                sp.run(['gh','api',f"repos/{repo}/releases/assets/{item['id']}",'-H','Accept: application/octet-stream'],stdout=f,check=True)
+            require(digest(dist/name)==item['digest'], 'Downloaded draft mismatch')
+            output(reuse='true')
+        return
+    expected = files(p)
+    if api('git/ref/heads/dev')['object']['sha'] != sha:
+        print('Superseded development build')
+        return
+    body = json.dumps(dict(source=sha,shared=revision,assets=expected,run=os.environ['GITHUB_RUN_ID']))
+    data = dict(tag_name='dev',draft=True,prerelease=False,name=repo.split('/')[-1]+' dev',target_commitish=sha,body=body)
+    new = api(f"releases/{draft['id']}",'PATCH',data) if draft else api('releases','POST',data)
+    upload(new,expected)
+
+
+def cleanup(published):
+    for draft in releases():
+        if draft['draft'] and draft['tag_name']=='dev':
+            current = api(f"releases/{draft['id']}")
+            try:
+                info = json.loads(current['body'])
+                source = info['source']
+                if (current['id']==draft['id'] and current['draft'] and current['tag_name']=='dev'
+                        and current['target_commitish']==source and digests(current)==info['assets']
+                        and len(source)==40 and all(c in '0123456789abcdef' for c in source)
+                        and sp.call(['git','merge-base','--is-ancestor',source,published])==0):
+                    api(f"releases/{current['id']}",'DELETE')
+                    continue
+            except (TypeError, ValueError, KeyError):
+                pass
+            print('::warning::Keeping newer or unverifiable draft')
+
+
+if __name__ == '__main__':
+    dev(read(),sys.argv[1])
