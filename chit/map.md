@@ -13,3 +13,4 @@
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
 - `ci/recovery.py` — reservation cancellation and independent published crash checks before rollback.
 - `ci/registry.py` — anonymous pulls, OCI index checks and recovery without deleting shared healthy manifests.
+- `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
