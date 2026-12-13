@@ -87,13 +87,40 @@ def draft_state(r):
         return None
 
 
+def write_draft(state):
+    # GitHub can reset a draft to untagged-* on a body-only PATCH.
+    saved=api(f"releases/{state['id']}",'PATCH',dict(tag_name=state['tag'],
+              target_commitish=state['commit'],draft=True,body=json.dumps(state,sort_keys=True)))
+    require(saved['draft'] and saved['id']==state['id'] and saved['target_commitish']==state['commit']
+            and draft_state(saved)==state,'GitHub did not preserve the reservation')
+    return saved
+
+
 def save(state, **changes):
     state.update(changes)
     rid=state['id']
     current=api(f'releases/{rid}')
     require(current['draft'] and current['tag_name']==state['tag'] and
             current['target_commitish']==state['commit'],'Reservation changed')
-    api(f'releases/{rid}','PATCH',dict(body=json.dumps(state,sort_keys=True)))
+    write_draft(state)
+
+
+def restore_untagged(r):
+    # Recover only a pristine reservation on a retry of the original run.
+    s=json.loads(r['body'])
+    tag=s['tag']
+    ref=f'reserved/{mode}/{source}/{tag}'
+    require(s['schema']==1 and s['id']==r['id'] and s['run']==os.environ['GITHUB_RUN_ID']
+            and r['draft'] and not r['prerelease'] and not r['assets']
+            and r['author']['login']=='github-actions[bot]' and r['name']==tag
+            and VERSION.fullmatch(tag) and not git('tag','-l',tag)
+            and not any(k in s for k in ('assets','deploying','deployed'))
+            and s['mode']==mode and s['source']==source==git('rev-parse','origin/main')
+            and s['ref']==ref and s['commit']==r['target_commitish']==git('rev-parse',ref+'^{commit}')
+            and git('show','-s','--format=%P',s['commit'])==source
+            and api(f"releases/{r['id']}")==r,'Unverified untagged reservation')
+    s['revision']=git('-C',str(ROOT),'rev-parse','HEAD')
+    return write_draft(s)
 
 
 def prepare(p):
@@ -105,6 +132,8 @@ def prepare(p):
     pending=[r for r in records if r['draft'] and r['tag_name']!='dev']
     tags=git('tag','--list').splitlines()
     if pending:
+        if len(pending)==1 and pending[0]['tag_name'].startswith('untagged-') and int(os.getenv('GITHUB_RUN_ATTEMPT','1'))>1:
+            pending[0]=restore_untagged(pending[0])
         if event=='schedule' and not any((draft_state(r) or {}).get('run')==os.getenv('GITHUB_RUN_ID') for r in pending):
             return print('::notice::Unfinished reservation')
         require(len(pending)==1,'Ambiguous reservations')
@@ -216,7 +245,8 @@ def publish(p):
                 'push','origin',s['commit']+':refs/heads/main'],env=dict(os.environ,GH_TOKEN=token),check=True)
     require(api('git/ref/heads/main')['object']['sha']==s['commit'],'Version commit mismatch')
     notes='### Changed\n\n- Updated dependencies and security fixes.' if s['mode']=='weekly' else '### Changed\n\n- Updated the stable distribution.'
-    api(f"releases/{s['id']}",'PATCH',dict(draft=False,prerelease=False,make_latest='true',body=notes))
+    api(f"releases/{s['id']}",'PATCH',dict(tag_name=tag,target_commitish=s['commit'],
+        draft=False,prerelease=False,make_latest='true',body=notes))
     live=api('releases/latest')
     require(live['id']==s['id'] and digests(live)==s['assets'] and
             api('git/ref/tags/'+tag)['object']['sha']==s['commit'],'Check published tag and assets')

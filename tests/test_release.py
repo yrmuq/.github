@@ -1,5 +1,6 @@
 """Use disposable git history and in-memory GitHub records, without a remote deployment."""
 import contextlib
+import json
 import os
 from pathlib import Path
 
@@ -54,6 +55,7 @@ class Release(unittest.TestCase):
             self.records.append(dict(data,id=12))
         elif path=='releases/12':
             if data:
+                self.records[-1]['tag_name']=data.get('tag_name','untagged-placeholder')
                 self.records[-1].update(data)
         else:
             raise AssertionError(path)
@@ -96,6 +98,30 @@ class Release(unittest.TestCase):
         git('fetch','-q','--tags','origin')
         release.prepare(self.project)
         self.assertEqual(len(self.records),2)
+
+    def test_repair_untagged_reservation_on_original_retry_only(self):
+        release.prepare(self.project)
+        r=self.records[-1]
+        state=release.draft_state(r)
+        git('fetch','-q','--tags','origin')
+        git('switch','--detach','-q',self.head)
+        r.update(tag_name='untagged-placeholder',prerelease=False,assets=[],author={'login':'github-actions[bot]'})
+        self.assertIsNone(release.draft_state(r))
+        with patch.dict(os.environ,GITHUB_RUN_ATTEMPT='2'):
+            with patch.dict(os.environ,GITHUB_RUN_ID='2'), self.assertRaises(ValueError):
+                release.prepare(self.project)
+            r['assets']=[{'name':'existing'}]
+            with self.assertRaises(ValueError):
+                release.prepare(self.project)
+            r['assets']=[]
+            r['body']=json.dumps(dict(state,deploying=True))
+            with self.assertRaises(ValueError):
+                release.prepare(self.project)
+            r['body']=json.dumps(state)
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),2)
+        self.assertEqual(release.draft_state(r),dict(state,revision=self.head))
+        self.assertEqual(r['tag_name'],'v1.0.1')
 
     def test_rebuild_version_tree(self):
         import version
