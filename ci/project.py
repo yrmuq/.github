@@ -10,6 +10,7 @@ import sys
 
 IGNORED = ['README.md', 'VERSION', '.trivyignore.yaml', 'renovate.json',
            '.github/**', 'docs/**', 'chit/**', 'assets/**']
+PROGRAM_PATHS = ('.', *(':(exclude)' + item for item in IGNORED))
 PROFILES = {'desktop', 'cli', 'web', 'docker', 'library', 'infrastructure', 'documentation'}
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,8 +47,7 @@ def local(path):
 
 
 def changed(before, after):
-    return bool(git('diff', '--name-only', '--no-renames', before, after, '--', '.',
-                    *[':(exclude)' + item for item in IGNORED]))
+    return bool(git('diff', '--name-only', '--no-renames', before, after, '--', *PROGRAM_PATHS))
 
 
 def validate(p):

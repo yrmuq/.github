@@ -59,6 +59,29 @@ class Release(unittest.TestCase):
             raise AssertionError(path)
         return self.records[-1]
 
+    def test_patch_ignores_maintenance_but_checks_merged_program_changes(self):
+        git('switch','-q','-c','dev')
+        Path('.github/workflows').mkdir(parents=True)
+        Path('.github/workflows/check.yml').write_text('name: Check')
+        git('add','.github')
+        git('commit','-qm','Add shared checks')
+        Path('README.md').write_text('Instructions')
+        git('commit','-qam','Add instructions')
+        Path('app.rs').write_text('fn refresh() {}')
+        git('add','app.rs')
+        git('commit','-qm','Fix theme switching')
+        with patch.dict(os.environ,FIXES_ONLY='false'), self.assertRaisesRegex(ValueError,'confirmation'):
+            release.check_patch('v1.0.0','HEAD')
+        with patch.dict(os.environ,FIXES_ONLY='true'):
+            release.check_patch('v1.0.0','HEAD')
+            Path('README.md').write_text('New feature')
+            Path('app.rs').write_text('fn feature() {}')
+            git('commit','-qam','Add a feature and its documentation')
+            git('switch','-q','main')
+            git('merge','--no-ff','-q','dev','-m','Merge dev')
+            with self.assertRaisesRegex(ValueError,'Feature'):
+                release.check_patch('v1.0.0','HEAD')
+
     def test_exact_weekly_reservation(self):
         release.prepare(self.project)
         state=release.draft_state(self.records[-1])

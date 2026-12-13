@@ -8,7 +8,7 @@ import sys
 import tomllib
 import time
 from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
-from project import ROOT, changed, git, output, read, require, run
+from project import PROGRAM_PATHS, ROOT, changed, git, output, read, require, run
 
 VERSION = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
 source = os.getenv('GITHUB_SHA')
@@ -55,6 +55,13 @@ def update(p, value):
         f.write_text(text)
     git('add','--',*p['versions'])
     git('commit','-m','Version '+value)
+
+
+def check_patch(base, head):
+    require(os.environ.get('FIXES_ONLY')=='true','Explicit fixes-only confirmation required')
+    subjects=git('log','--full-history','--no-merges','--no-renames','--format=%s',
+                 base+'..'+head,'--',*PROGRAM_PATHS).splitlines()
+    require(not any(s.startswith('Add ') for s in subjects),'Feature changes require review')
 
 
 def weekly(base, head):
@@ -125,9 +132,7 @@ def prepare(p):
                 require(git('rev-parse','origin/dev')==source,'Unexpected first release')
                 run('node',str(ROOT/'security/premerge.mjs'),source,'first')
             if mode=='patch' and last:
-                require(os.environ.get('FIXES_ONLY')=='true','Explicit fixes-only confirmation required')
-                subjects=git('log','--no-merges','--format=%s',last+'..'+source).splitlines()
-                require(not any(s.startswith('Add ') for s in subjects),'Feature changes require review')
+                check_patch(last,source)
         tag=allocate(last,mode,tags+[r['tag_name'] for r in records])
         update(p,tag[1:])
         commit=git('rev-parse','HEAD')
