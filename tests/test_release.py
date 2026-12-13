@@ -1,0 +1,88 @@
+"""Use disposable git history and in-memory GitHub records, without a remote deployment."""
+import contextlib
+import os
+from pathlib import Path
+
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ci'))
+import release
+from project import changed, git
+
+
+class Release(unittest.TestCase):
+    def setUp(self):
+        stack=self.enterContext(contextlib.ExitStack())
+        root=Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(contextlib.chdir(root))
+        git('init','--initial-branch=main','--quiet')
+        git('config','user.name','fixture')
+        git('config','user.email','fixture@example.invalid')
+        git('init','--bare','--quiet','origin.git')
+        git('remote','add','origin',str(root/'origin.git'))
+        self.files=['VERSION','Cargo.toml','Cargo.lock']
+        Path('VERSION').write_text('1.0.0\n')
+        Path('Cargo.toml').write_text('[package]\nname = "example"\nversion = "1.0.0"\n')
+        Path('Cargo.lock').write_text('[[package]]\nname = "example"\nversion = "1.0.0"\n')
+        git('add',*self.files)
+        git('commit','-qm','Initial')
+        git('tag','v1.0.0')
+        Path('README.md').write_text('Maintenance')
+        git('add','README.md')
+        git('commit','-qm','Maintenance')
+        self.assertFalse(changed('v1.0.0','HEAD'))
+        Path('Cargo.lock').write_text(Path('Cargo.lock').read_text()+'\n[[package]]\nname = "other"\nversion = "1.1.1"\n')
+        git('commit','-qam','Fix dependency')
+        git('push','-q','origin','main')
+        self.head=git('rev-parse','HEAD')
+        self.records=[dict(draft=False,prerelease=False,tag_name='v1.0.0')]
+        self.project=dict(versions=self.files,profile='desktop',ecosystem='cargo',formats=['appimage','flatpak'],architectures=['x86_64'])
+        stack.enter_context(patch.dict(os.environ,GITHUB_OUTPUT='outputs',GITHUB_RUN_ID='1'))
+        stack.enter_context(patch.multiple(release,source=self.head,mode='patch',event='schedule',
+                            ROOT=root,repo='test/demo',api=self.api,releases=lambda:self.records))
+
+    def api(self,path,method='GET',data=None):
+        if path=='releases/latest':
+            return self.records[0]
+        if path.startswith('commits/'):
+            return [dict(merged_at='date',merge_commit_sha=self.head,user=dict(login='renovate[bot]'),
+                         base=dict(ref='main',repo=dict(full_name='test/demo')))]
+        if path=='releases' and method=='POST':
+            self.records.append(dict(data,id=12))
+        elif path=='releases/12':
+            if data:
+                self.records[-1].update(data)
+        else:
+            raise AssertionError(path)
+        return self.records[-1]
+
+    def test_exact_weekly_reservation(self):
+        release.prepare(self.project)
+        state=release.draft_state(self.records[-1])
+        self.assertEqual(state['source'],self.head)
+        self.assertEqual(state['mode'],'weekly')
+        self.assertEqual(state['tag'],'v1.0.1')
+        self.assertEqual(git('rev-parse','HEAD^'),self.head)
+        self.assertEqual(Path('VERSION').read_text(),'1.0.1\n')
+        self.assertIn('version = "1.1.1"',Path('Cargo.lock').read_text())
+        self.assertEqual(set(git('diff','--name-only','HEAD^','HEAD').splitlines()),set(self.files))
+        self.assertIn('ready=true',Path('outputs').read_text())
+        git('fetch','-q','--tags','origin')
+        release.prepare(self.project)
+        self.assertEqual(len(self.records),2)
+
+    def test_rebuild_version_tree(self):
+        import version
+        release.prepare(self.project)
+        s=release.draft_state(self.records[-1])
+        with patch.object(version,'api',side_effect=self.api), patch.object(version,'read',return_value=self.project), patch.dict(os.environ,GITHUB_SHA=s['commit'],RID='12',GITHUB_REF_NAME=s['ref']):
+            version.check()
+
+    def test_missing_proof_skips(self):
+        with patch.object(release,'weekly',return_value=False):
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),1)
+        self.assertFalse(Path('outputs').exists())

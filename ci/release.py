@@ -6,6 +6,7 @@ import re
 import subprocess as sp
 import sys
 import tomllib
+import time
 from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
 from project import ROOT, changed, git, output, read, require, run
 
@@ -97,7 +98,7 @@ def prepare(p):
     pending=[r for r in records if r['draft'] and r['tag_name']!='dev']
     tags=git('tag','--list').splitlines()
     if pending:
-        if event=='schedule':
+        if event=='schedule' and not any((draft_state(r) or {}).get('run')==os.getenv('GITHUB_RUN_ID') for r in pending):
             return print('::notice::Unfinished reservation')
         require(len(pending)==1,'Ambiguous reservations')
         state=draft_state(pending[0])
@@ -151,14 +152,25 @@ def record():
 
 def stage(p):
     s=record()
-    expected=files(p,True)
+    expected={'images.json':digest(dist/'images.json')} if p['profile']=='docker' else files(p,True)
     manifest=dist/'SHA256SUMS'
     manifest.write_text(''.join(f"{h[7:]}  {name}\n" for name,h in sorted(expected.items())))
     expected[manifest.name]=digest(manifest)
-    if s.get('deployed'):
+    if s.get('deployed') or s.get('deploying'):
         require(s['assets']==expected,'Previously deployed bytes differ')
     upload(api(f"releases/{s['id']}"),expected)
     save(s,assets=expected)
+
+
+def verified_version(s):
+    run('gh','workflow','run','version.yml','--ref',s['ref'],'-f',f"reservation={s['id']}")
+    for _ in range(60):
+        checks=api(f"actions/workflows/version.yml/runs?head_sha={s['commit']}")['workflow_runs']
+        valid=[x for x in checks if x['event']=='workflow_dispatch' and x['head_sha']==s['commit']]
+        if any(x['conclusion']=='success' for x in valid):
+            return
+        time.sleep(5)
+    raise RuntimeError('No successful version verification')
 
 
 def publish(p):
@@ -171,6 +183,7 @@ def publish(p):
     head=api('git/ref/heads/main')['object']['sha']
     require(head in (source,s['commit']),'main moved; reconcile before publication')
     if head!=s['commit']:
+        verified_version(s)
         token=os.getenv('PUSH_TOKEN')
         require(token,'No verified version push identity')
         sp.run(['git','-c','http.https://github.com/.extraheader=','-c','credential.helper=!gh auth git-credential',

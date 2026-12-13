@@ -47,7 +47,7 @@ jobs:
             set -- "$@" weston
           fi
           if [ "$FORMAT" = flatpak ]; then set -- "$@" flatpak; fi
-          sh packaging/tests/install-ci-tools.sh "$@"
+          sh shared-ci/desktop/install.sh "$@"
       - name: Download the published package and verify its checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,12 +76,9 @@ jobs:
           else
             package="$RUNNER_TEMP/package/${{ inputs.app }}-x86_64.AppImage"
           fi
-          script=packaging/tests/gui.sh
-          if test -f .github/desktop.env; then
-            . .github/desktop.env
-            export X11_TITLE
-            script=shared-ci/desktop/gui.sh
-          fi
+          script=shared-ci/desktop/gui.sh
+          X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)
+          export X11_TITLE
           if [ "$SESSION" = x11 ]; then
             dbus-run-session -- xvfb-run -a sh "$script" "$FORMAT" "$SESSION" "$package"
           else
@@ -96,8 +93,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          persist-credentials: false
       - run: |
-          sh packaging/tests/install-ci-tools.sh dbus-daemon flatpak xvfb xauth
+          sh shared-ci/desktop/install.sh dbus-daemon flatpak xvfb xauth
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub it.mijorus.gearlever
       - name: Verify the embedded update sources with Gear Lever
