@@ -63,7 +63,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ hashFiles('Cargo.lock','Cargo.toml','.github/project.yml') }}
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.format == 'flatpak'
         with:
@@ -71,7 +71,7 @@ jobs:
             ~/.local/share/flatpak
             ~/.cache/flatpak
             .flatpak-builder
-          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ hashFiles('**/*.lock','.github/project.yml','shared-ci/desktop/platform.env','packaging/flatpak/*.json') }}
+          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}-${{ hashFiles('shared-ci/desktop/platform.env') }}
       - if: steps.previous.outputs.reuse != 'true' && steps.project.outputs.profile == 'desktop'
         run: sh shared-ci/desktop/setup.sh
       - if: steps.previous.outputs.reuse != 'true'

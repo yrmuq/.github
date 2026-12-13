@@ -106,4 +106,11 @@ jobs:
       - name: Verify the embedded update sources with Gear Lever
         env:
           GH_TOKEN: ${{ github.token }}
-        run: dbus-run-session -- xvfb-run -a node packaging/tests/gear-lever.mjs
+        run: |
+          if yq -e '.commands.gear' .github/project.yml >/dev/null; then
+            dbus-run-session -- xvfb-run -a python3 shared-ci/ci/project.py run gear
+          else
+            mapfile -t probes < <(git ls-files -- '**/gear-lever.mjs')
+            test "${#probes[@]}" = 1
+            dbus-run-session -- xvfb-run -a node "${probes[0]}"
+          fi

@@ -1,5 +1,6 @@
 """Shared project contract. Commands are executable only in read-only build jobs."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -115,7 +116,11 @@ def plan(p):
             targets = []
         elif profile == 'desktop' and os.getenv('FLATPAK') != 'true':
             targets = ['appimage']
-    output(profile=profile, revision=ref, targets=json.dumps(targets), name=p['name'],
+    fingerprint = hashlib.sha256()
+    for item in ['.github/project.yml'] + p['inputs']:
+        fingerprint.update(item.encode() + b'\0')
+        fingerprint.update(hashlib.sha256(local(item).read_bytes()).digest())
+    output(inputs=fingerprint.hexdigest(), profile=profile, revision=ref, targets=json.dumps(targets), name=p['name'],
            architectures=json.dumps(p['architectures']), ecosystem=p['ecosystem'])
 
 

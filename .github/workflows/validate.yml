@@ -5,7 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main, dev]
-    paths: ['ci/**', 'tests/**', 'security/**', 'desktop/**', '.github/**', 'default.json', 'renovate.json']
+    paths: ['chit/**', 'ci/**', 'tests/**', 'security/**', 'desktop/**', '.github/**', 'default.json', 'renovate.json']
 permissions:
   contents: read
 jobs:
