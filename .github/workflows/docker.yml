@@ -29,6 +29,8 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+      - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
+        run: cp tests/container/project.yml .github/project.yml
       - id: plan
         run: python3 shared-ci/ci/docker.py plan
   image:
@@ -50,6 +52,9 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+      - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
+        run: cp tests/container/project.yml .github/project.yml
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - env:
           ARCH: ${{ matrix.arch }}
           VARIANT: ${{ matrix.variant }}
@@ -108,7 +113,7 @@ jobs:
           output: report/trivy.json
       - env:
           CARGO: 'false'
-          GATE: ${{ inputs.weekly && 'weekly' || 'release' }}
+          GATE: ${{ inputs.mode == 'fixture' && 'report' || inputs.weekly && 'weekly' || 'release' }}
         run: |
           cp "$RUNNER_TEMP/trivy-cache/db/metadata.json" report/database.json
           date -u +%FT%TZ > report/scanned-at

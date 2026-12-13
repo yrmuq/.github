@@ -36,7 +36,7 @@ def update(p, value):
     for path in p['versions']:
         f=Path(path)
         text=f.read_text()
-        if path=='VERSION':
+        if f.name=='VERSION':
             text=value+'\n'
         elif f.name in ['Cargo.toml','Cargo.lock']:
             key = re.escape(tomllib.loads(f.with_name('Cargo.toml').read_text())['package']['name'])

@@ -1,0 +1,15 @@
+profile: docker
+name: Fixture
+id: shared.fixture
+ecosystem: docker
+architectures: [x86_64, aarch64]
+formats: [docker]
+versions: [tests/container/VERSION]
+inputs: [tests/container/Dockerfile]
+commands:
+  check: test -s tests/container/Dockerfile
+  test: test "$(docker run --network=none --rm "$IMAGE")" = ready
+docker:
+  license: MIT
+  variants:
+    default: tests/container/Dockerfile
