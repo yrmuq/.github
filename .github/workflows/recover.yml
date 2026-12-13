@@ -51,6 +51,7 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh flatpak dbus-daemon
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,6 +74,7 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh flatpak dbus-daemon
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}

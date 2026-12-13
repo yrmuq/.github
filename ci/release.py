@@ -160,6 +160,7 @@ def stage(p):
         require(s['assets']==expected,'Previously deployed bytes differ')
     upload(api(f"releases/{s['id']}"),expected)
     save(s,assets=expected)
+    Path(os.environ['RUNNER_TEMP'],'transaction.json').write_text(json.dumps(s,sort_keys=True))
 
 
 def verified_version(s):
@@ -173,7 +174,23 @@ def verified_version(s):
     raise RuntimeError('No successful version verification')
 
 
+def complete(p, live):
+    commit=os.environ['COMMIT']
+    tag=live['tag_name']
+    require(not live['draft'] and live['id']==int(os.environ['RID']) and
+            live['target_commitish']==commit and api('git/ref/tags/'+tag)['object']['sha']==commit,
+            'Published transaction changed')
+    cleanup(commit)
+    if p['profile']=='desktop':
+        runs=api('actions/workflows/verify-packages.yml/runs?event=workflow_dispatch')['workflow_runs']
+        if not any(r['display_title']==tag and r['conclusion']=='success' for r in runs):
+            run('gh','workflow','run','verify-packages.yml','--ref','main','-f','tag='+tag)
+
+
 def publish(p):
+    prior=api('releases/'+os.environ['RID'])
+    if not prior['draft']:
+        return complete(p,prior)
     s=record()
     r=api(f"releases/{s['id']}")
     if p['profile']=='desktop':
@@ -194,9 +211,7 @@ def publish(p):
     live=api('releases/latest')
     require(live['id']==s['id'] and digests(live)==s['assets'] and
             api('git/ref/tags/'+tag)['object']['sha']==s['commit'],'Check published tag and assets')
-    cleanup(s['commit'])
-    if p['profile']=='desktop':
-        run('gh','workflow','run','verify-packages.yml','--ref','main','-f','tag='+tag)
+    complete(p,live)
 
 
 if __name__=='__main__':
@@ -209,6 +224,7 @@ if __name__=='__main__':
     elif action=='deploying':
         save(record(),deploying=True)
     elif action=='deployed':
-        save(record(),deployed=True)
+        if api('releases/'+os.environ['RID'])['draft']:
+            save(record(),deployed=True)
     elif action=='publish':
         publish(p)

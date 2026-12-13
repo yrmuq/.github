@@ -147,6 +147,12 @@ jobs:
           path: dist
           digest-mismatch: error
       - run: python3 shared-ci/ci/release.py stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: transaction
+          path: ${{ runner.temp }}/transaction.json
+          if-no-files-found: error
+          overwrite: true
       - run: python3 shared-ci/ci/release.py deploying
   pages:
     needs: [prepare, stage]
@@ -215,6 +221,12 @@ jobs:
           path: dist
           digest-mismatch: error
       - run: python3 shared-ci/ci/release.py stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: transaction
+          path: ${{ runner.temp }}/transaction.json
+          if-no-files-found: error
+          overwrite: true
   publish:
     needs: [prepare, verify, files]
     if: >-

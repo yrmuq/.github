@@ -61,31 +61,44 @@ def container_probe(record,variant):
     return result.returncode
 
 
-def probe(p,record):
-    if p['profile']=='docker':
+def probe(p,record,kind):
+    if kind=='docker':
         return container_probe(record,os.environ['IMAGE'])
-    name=p['name']+'-x86_64.AppImage'
+    name=p['name']+'-x86_64.'+kind
     path=fetch(record,name,record['tag'])
-    path.chmod(0o755)
-    result=sp.run([str(path),'--once'],env=dict(os.environ,APPIMAGE_EXTRACT_AND_RUN='1'),
-                  capture_output=True,timeout=45)
-    return result.returncode
+    env={k:v for k,v in os.environ.items() if not k.startswith(('GH_','GITHUB_','ACTIONS_'))}
+    if kind=='flatpak':
+        env['FLATPAK_USER_DIR']=str(path.parent.resolve()/'flatpak')
+        run('flatpak','remote-add','--user','--if-not-exists','flathub',
+            'https://dl.flathub.org/repo/flathub.flatpakrepo',env=env)
+        run('flatpak','install','--user','--noninteractive','--bundle',str(path),env=env)
+        args=['flatpak','run',p['id']]
+    else:
+        path.chmod(0o755)
+        env['APPIMAGE_EXTRACT_AND_RUN']='1'
+        args=[str(path)]
+    return sp.run(args+['--once'],env=env,capture_output=True,timeout=45).returncode
 
 
 def confirm(p,tag):
     evidence=select(tag)
-    code=probe(p,evidence['bad'])
-    require(code in (-6,-11,134,139),'Crash not independently reproduced')
-    if evidence['prior']:
-        require(probe(p,evidence['prior'])==0,'No working baseline')
-    evidence['signal']=code
-    output(evidence=json.dumps(evidence,sort_keys=True))
+    for kind in (['docker'] if p['profile']=='docker' else ['AppImage','flatpak']):
+        code=probe(p,evidence['bad'],kind)
+        if code not in (-6,-11,134,139):
+            continue
+        if evidence['prior']:
+            require(probe(p,evidence['prior'],kind)==0,'No working baseline')
+        evidence.update(signal=code,kind=kind)
+        output(evidence=json.dumps(evidence,sort_keys=True))
+        return
+    raise ValueError('Crash not independently reproduced')
 
 
 def verified():
     a,b=os.environ['FIRST'],os.environ['SECOND']
     require(a and a==b,'Inconsistent evidence')
     data=json.loads(a)
+    require(data.pop('kind') in ('AppImage','flatpak','docker'),'Invalid format')
     require(data.pop('signal') in (-6,-11,134,139),'Unconfirmed failure')
     require(data==select(data['bad']['tag']),'Live release changed')
     return data

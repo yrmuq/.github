@@ -89,3 +89,19 @@ class Policy(unittest.TestCase):
         self.assertFalse(can_retire(entry,*tags,'other'))
         tags.append('latest')
         self.assertFalse(can_retire(entry,'v1.0.0','commit','digest'))
+
+    def test_published_retry_only_finishes_cleanup(self):
+        import release
+        r = {'id':12,'draft':False,'target_commitish':'a'*40,'tag_name':'v1.0.0'}
+        with patch.dict(os.environ, RID='12', COMMIT='a'*40), patch.object(release,'cleanup') as cleanup, patch.object(release,'api',side_effect=[r,{'object':{'sha':'a'*40}}]) as api:
+            release.publish({'profile':'cli'})
+            cleanup.assert_called_once_with('a'*40)
+            self.assertEqual(api.call_count,2)
+
+    def test_crash_requires_reproducible_baseline(self):
+        import recovery
+        evidence={'bad':{},'prior':{'id':1}}
+        with patch.object(recovery,'select',return_value=evidence),patch.object(recovery,'probe',side_effect=[0,139,139]),patch.object(recovery,'output') as report:
+            with self.assertRaises(ValueError):
+                recovery.confirm({'profile':'desktop'},'v1.0.0')
+            report.assert_not_called()
