@@ -13,123 +13,19 @@ env:
   COMMIT: ${{ inputs.source }}
   VERSION: ${{ inputs.version }}
 jobs:
-  plan:
-    runs-on: ubuntu-26.04
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.source }}
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yrmuq/.github
-          ref: ${{ inputs.revision }}
-          path: shared-ci
-          persist-credentials: false
-      - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
-        run: cp tests/container/project.yml .github/project.yml
-      - id: plan
-        run: python3 shared-ci/ci/docker.py plan
-  image:
-    needs: plan
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.source }}
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yrmuq/.github
-          ref: ${{ inputs.revision }}
-          path: shared-ci
-          persist-credentials: false
-      - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
-        run: cp tests/container/project.yml .github/project.yml
-      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
-      - env:
-          ARCH: ${{ matrix.arch }}
-          VARIANT: ${{ matrix.variant }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$COMMIT"
-          sh shared-ci/desktop/install.sh skopeo
-          docker buildx create --use
-          python3 shared-ci/ci/project.py run check
-          python3 shared-ci/ci/docker.py build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: oci-${{ matrix.variant }}-${{ matrix.arch }}
-          path: |
-            image.tar
-            metadata.json
-          if-no-files-found: error
-          overwrite: true
-  scan:
-    if: inputs.mode != 'dev'
-    needs: [plan,image]
-    strategy:
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.source }}
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yrmuq/.github
-          ref: ${{ inputs.revision }}
-          path: shared-ci
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: oci-${{ matrix.variant }}-${{ matrix.arch }}
-          digest-mismatch: error
-      - run: |
-          test "$(jq -r .commit metadata.json)" = "$COMMIT"
-          test "sha256:$(sha256sum image.tar | cut -d' ' -f1)" = "$(jq -r .archive metadata.json)"
-          mkdir report
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_IGNOREFILE: /dev/null
-        with:
-          scan-type: image
-          input: image.tar
-          format: json
-          list-all-pkgs: 'true'
-          scanners: vuln
-          cache: 'false'
-          cache-dir: ${{ runner.temp }}/trivy-cache
-          output: report/trivy.json
-      - env:
-          CARGO: 'false'
-          GATE: ${{ inputs.mode == 'fixture' && 'report' || inputs.weekly && 'weekly' || 'release' }}
-        run: |
-          cp "$RUNNER_TEMP/trivy-cache/db/metadata.json" report/database.json
-          date -u +%FT%TZ > report/scanned-at
-          echo "$COMMIT" > report/source-sha
-          echo '[]' > report/policy.json
-          if test -f .trivyignore.yaml; then
-            yq -o=json '.vulnerabilities // []' .trivyignore.yaml > report/policy.json
-            trivy convert --ignorefile .trivyignore.yaml --format json --list-all-pkgs --show-suppressed --output report/gate.json report/trivy.json
-          fi
-          node shared-ci/security/report.mjs "$GATE" report "$COMMIT" report/findings.json
+  checks:
+    uses: ./.github/workflows/oci.yml
+    with:
+      source: ${{ inputs.source }}
+      revision: ${{ inputs.revision }}
+      version: ${{ inputs.version }}
+      mode: ${{ inputs.mode }}
+      weekly: ${{ inputs.weekly }}
   publish:
-    needs: [image, scan]
+    needs: checks
     if: >-
-      always() && !cancelled() && needs.image.result == 'success' &&
-      ((inputs.mode == 'dev' && github.ref == 'refs/heads/dev') ||
-       (inputs.mode == 'stable' && github.ref == 'refs/heads/main' && needs.scan.result == 'success'))
+      (inputs.mode == 'dev' && github.ref == 'refs/heads/dev') ||
+      (inputs.mode == 'stable' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     permissions: {contents: read, packages: write}
     concurrency:

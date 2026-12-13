@@ -2,11 +2,11 @@ name: Distribution fixtures
 on:
   push:
     branches: [dev]
-    paths: ['tests/container/**', '.github/workflows/docker.yml', 'ci/docker.py', '.github/workflows/fixtures.yml']
+    paths: ['tests/container/**', '.github/workflows/oci.yml', 'ci/docker.py', '.github/workflows/fixtures.yml']
 permissions: {contents: read}
 jobs:
   docker:
-    uses: ./.github/workflows/docker.yml
+    uses: ./.github/workflows/oci.yml
     with:
       source: ${{ github.sha }}
       revision: ${{ github.sha }}
