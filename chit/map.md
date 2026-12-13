@@ -14,3 +14,4 @@
 - `ci/recovery.py` — reservation cancellation and independent published crash checks before rollback.
 - `ci/registry.py` — anonymous pulls, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
+- `ci/companion.py` and the companion workflow select independent Docker and client builds, verify retained artifacts and isolate APK signing.

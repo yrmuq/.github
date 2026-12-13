@@ -153,6 +153,10 @@ def record():
 def stage(p):
     s=record()
     expected={'images.json':digest(dist/'images.json')} if p['profile']=='docker' else files(p,True)
+    if 'companion' in p.get('docker',{}):
+        from companion import filename
+        name=filename(p['docker']['companion'],s['tag'])
+        expected[name]=digest(dist/name)
     manifest=dist/'SHA256SUMS'
     manifest.write_text(''.join(f"{h[7:]}  {name}\n" for name,h in sorted(expected.items())))
     expected[manifest.name]=digest(manifest)

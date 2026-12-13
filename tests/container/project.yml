@@ -7,9 +7,11 @@ formats: [docker]
 versions: [tests/container/VERSION]
 inputs: [tests/container/Dockerfile]
 commands:
+  companion: printf client > client.bin
   check: test -s tests/container/Dockerfile
   test: test "$(docker run --network=none --rm "$IMAGE")" = ready
 docker:
+  companion: {directory: tests, name: demo, format: bin}
   license: MIT
   variants:
     default: tests/container/Dockerfile

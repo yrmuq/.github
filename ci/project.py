@@ -88,6 +88,15 @@ def validate(p):
         require(p['formats'] == ['docker'], 'Docker profile')
         d = p['docker']
         require(re.fullmatch('[A-Za-z0-9.+-]+', d['license']), 'OCI license')
+        if 'node' in d:
+            require(re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+',d['node']), 'Pin Node.js runtime')
+        if 'companion' in d:
+            c = d['companion']
+            require(re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]*', c['name']) and
+                    re.fullmatch('[A-Za-z0-9_-]+', c['directory']) and
+                    re.fullmatch('[a-z0-9]+', c['format']) and 'companion' in commands, 'Invalid companion')
+            if c['format'] == 'apk':
+                require(re.fullmatch('[a-f0-9]{64}', c['certificate']), 'Missing signing certificate')
         for variant, path in d['variants'].items():
             require(re.fullmatch('[a-z0-9-]+', variant), 'Invalid variant')
             stages = re.findall(r'(?im)^\s*FROM\s+([^\n]+)',local(path).read_text())
@@ -106,7 +115,7 @@ def read():
 def plan(p):
     ref = git('-C', str(ROOT), 'rev-parse', 'HEAD')
     profile = p['profile']
-    if profile == 'desktop':
+    if profile == 'desktop' or ('companion' in p.get('docker', {}) and os.getenv('MODE') != 'fixture'):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'Release schedule')

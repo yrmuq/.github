@@ -1,0 +1,131 @@
+name: Build and verify companion
+on:
+  workflow_call:
+    inputs:
+      source: {type: string, required: true}
+      revision: {type: string, default: main}
+      version: {type: string, default: dev}
+      publish: {type: boolean, default: false}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: {required: false}
+      ANDROID_KEYSTORE_PASSWORD: {required: false}
+      ANDROID_KEY_ALIAS: {required: false}
+      ANDROID_KEY_PASSWORD: {required: false}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    outputs:
+      hash: ${{ steps.verify.outputs.hash }}
+      name: ${{ steps.profile.outputs.name }}
+      certificate: ${{ steps.profile.outputs.certificate }}
+      format: ${{ steps.profile.outputs.format }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - if: github.repository == 'yrmuq/.github' && !inputs.publish
+        run: cp tests/container/project.yml .github/project.yml
+      - id: profile
+        env:
+          SOURCE: ${{ inputs.source }}
+          TAG: ${{ inputs.version }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          python3 shared-ci/ci/project.py validate
+          python3 - <<'PY'
+          import os, re, sys
+          sys.path.insert(0,'shared-ci/ci')
+          from project import read, output, require
+          from companion import filename
+          c = read()['docker']['companion']
+          tag = os.environ['TAG']
+          require(re.fullmatch(r'dev|v[0-9]+[.][0-9]+[.][0-9]+',tag), 'Invalid tag')
+          output(name=filename(c,tag),format=c['format'],certificate=c.get('certificate',''))
+          PY
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.profile.outputs.format == 'apk'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: steps.profile.outputs.format == 'apk'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.profile.outputs.format == 'apk'
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - run: python3 shared-ci/ci/project.py run companion
+      - id: verify
+        run: |
+          test -s client.bin && test ! -L client.bin
+          echo "hash=$(sha256sum client.bin | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.publish
+        with:
+          name: unsigned-client
+          path: client.bin
+          if-no-files-found: error
+          overwrite: true
+  seal:
+    needs: build
+    if: inputs.publish && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-26.04
+    env:
+      NAME: ${{ needs.build.outputs.name }}
+      FORMAT: ${{ needs.build.outputs.format }}
+      CERTIFICATE: ${{ needs.build.outputs.certificate }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-client
+          digest-mismatch: error
+      - env:
+          HASH: ${{ needs.build.outputs.hash }}
+          SOURCE: ${{ inputs.source }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(sha256sum client.bin | cut -d' ' -f1)" = "$HASH"
+          [[ "$NAME" =~ ^[a-zA-Z0-9_-]+-(dev|v[0-9]+\.[0-9]+\.[0-9]+)\.[a-z0-9]+$ ]]
+          if [ "$GITHUB_REF_NAME" = dev ]; then
+            test "$SOURCE" = "$GITHUB_SHA"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)" = "$SOURCE"
+          else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE" --jq '.parents[0].sha')" = "$GITHUB_SHA"
+          fi
+          mkdir sealed
+          if [ "$FORMAT" != apk ]; then cp client.bin "sealed/$NAME"; fi
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: env.FORMAT == 'apk'
+        with:
+          packages: build-tools;35.0.0
+      - if: env.FORMAT == 'apk'
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          umask 077
+          keyfile=$(mktemp "$RUNNER_TEMP/sign.XXXXXXXX")
+          trap 'rm -f -- "$keyfile"' EXIT
+          printf %s "$KEY" | base64 -d > "$keyfile"
+          unset KEY
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$keyfile" --ks-key-alias "$ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false --out "sealed/$NAME" client.bin
+          "$signer" verify --print-certs "sealed/$NAME" | grep -Fx "Signer #1 certificate SHA-256 digest: $CERTIFICATE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: companion
+          path: sealed/
+          if-no-files-found: error
+          overwrite: true

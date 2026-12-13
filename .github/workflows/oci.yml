@@ -61,6 +61,13 @@ jobs:
           persist-credentials: false
       - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
         run: cp tests/container/project.yml .github/project.yml
+      - id: runtime
+        run: echo "node=$(yq -r '.docker.node // ""' .github/project.yml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.runtime.outputs.node != ''
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          package-manager-cache: false
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - env:
           ARCH: ${{ matrix.arch }}
@@ -123,7 +130,7 @@ jobs:
           output: report/trivy.json
       - env:
           CARGO: 'false'
-          GATE: ${{ inputs.mode == 'fixture' && 'report' || inputs.weekly && 'weekly' || 'release' }}
+          GATE: ${{ (inputs.mode == 'fixture' || inputs.mode == 'report') && 'report' || inputs.weekly && 'weekly' || 'release' }}
         run: |
           cp "$RUNNER_TEMP/trivy-cache/db/metadata.json" report/database.json
           date -u +%FT%TZ > report/scanned-at

@@ -3,8 +3,13 @@ on:
   workflow_call:
     inputs:
       bump: {type: string, required: true}
+      companion: {type: boolean, default: false}
       fixes_only: {type: boolean, default: false}
     secrets:
+      ANDROID_KEYSTORE_BASE64: {required: false}
+      ANDROID_KEYSTORE_PASSWORD: {required: false}
+      ANDROID_KEY_ALIAS: {required: false}
+      ANDROID_KEY_PASSWORD: {required: false}
       RELEASE_PUSH_TOKEN: {required: false}
 permissions:
   contents: read
@@ -18,19 +23,43 @@ jobs:
     with:
       bump: ${{ inputs.bump }}
       fixes_only: ${{ inputs.fixes_only }}
+  client:
+    needs: prepare
+    if: inputs.companion && needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'
+    uses: ./.github/workflows/companion.yml
+    with:
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      version: ${{ needs.prepare.outputs.tag }}
+      publish: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   images:
     needs: prepare
     if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'
-    permissions: {contents: read, packages: write}
-    uses: ./.github/workflows/docker.yml
+    uses: ./.github/workflows/oci.yml
     with:
       mode: stable
       source: ${{ needs.prepare.outputs.commit }}
       revision: ${{ needs.prepare.outputs.revision }}
       version: ${{ needs.prepare.outputs.tag }}
       weekly: ${{ needs.prepare.outputs.mode == 'weekly' }}
+  upload:
+    needs: [prepare, images, client]
+    if: always() && !cancelled() && needs.images.result == 'success' && (!inputs.companion || needs.client.result == 'success')
+    uses: ./.github/workflows/docker-upload.yml
+    permissions: {contents: read, packages: write}
+    with:
+      mode: stable
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      version: ${{ needs.prepare.outputs.tag }}
   publish:
-    needs: [prepare, images]
+    needs: [prepare, upload]
+    if: always() && !cancelled() && needs.upload.result == 'success'
     permissions: {contents: write, actions: write}
     runs-on: ubuntu-26.04
     concurrency:
@@ -56,6 +85,13 @@ jobs:
         with:
           name: images
           path: dist
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.companion
+        with:
+          name: companion
+          path: dist
+          digest-mismatch: error
       - run: python3 shared-ci/ci/release.py stage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
