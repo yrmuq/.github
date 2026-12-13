@@ -127,7 +127,14 @@ class Release(unittest.TestCase):
         import version
         release.prepare(self.project)
         s=release.draft_state(self.records[-1])
-        with patch.object(version,'api',side_effect=self.api), patch.object(version,'read',return_value=self.project), patch.dict(os.environ,GITHUB_SHA=s['commit'],RID='12',GITHUB_REF_NAME=s['ref']):
+        git('fetch','-q','--tags','origin')
+        with patch.object(version,'read',return_value=self.project), patch.dict(os.environ,
+                GITHUB_SHA=s['commit'],RID='12',GITHUB_REF_NAME=s['ref'],GITHUB_REF_TYPE='tag',
+                GITHUB_ACTOR='github-actions[bot]',GITHUB_EVENT_NAME='workflow_dispatch'):
+            for invalid in [dict(GITHUB_ACTOR='other'),dict(GITHUB_REF_TYPE='branch'),
+                            dict(GITHUB_REF_NAME=s['ref']+'0'),dict(GITHUB_SHA=self.head)]:
+                with patch.dict(os.environ,**invalid), self.assertRaises(ValueError):
+                    version.check()
             version.check()
 
     def test_missing_proof_skips(self):

@@ -1,25 +1,29 @@
 """Reproduce the reserved version tree in a read-only Actions job."""
 import os
-from assets import api
+import re
 from project import git, read, require
-from release import VERSION, draft_state, update
+from release import VERSION, update
 
 
 def check():
+    # The publisher checks the private draft and dispatches this job on its reservation tag.
     commit=os.environ['GITHUB_SHA']
-    rid=int(os.environ['RID'])
-    record=api('releases/'+str(rid))
-    state=draft_state(record)
-    require(record['draft'] and state and state['id']==rid and
-            state['ref']==os.environ['GITHUB_REF_NAME'] and
-            state['commit']==commit==record['target_commitish'] and
-            VERSION.fullmatch(state['tag']),'Unverified reservation')
-    require(git('rev-parse','HEAD')==commit and git('show','-s','--format=%P',commit)==state['source'],
+    ref=os.environ['GITHUB_REF_NAME']
+    require(os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch' and
+            os.environ['GITHUB_ACTOR']=='github-actions[bot]' and
+            os.environ['GITHUB_REF_TYPE']=='tag' and int(os.environ['RID'])>0,
+            'Expected the release publisher')
+    match=re.fullmatch(r'reserved/(major|minor|patch|weekly)/([0-9a-f]{40})/([^/]+)',ref)
+    require(match and VERSION.fullmatch(match[3]),'Invalid reservation tag')
+    _,source,tag=match.groups()
+    require(git('tag','-l',ref)==ref and git('rev-parse','refs/tags/'+ref)==commit==git('rev-parse','HEAD') and
+            not git('tag','-l',tag),'Unverified reservation')
+    require(git('show','-s','--format=%P',commit)==source==git('rev-parse','origin/main'),
             'Version parent mismatch')
-    git('switch','--detach',state['source'])
+    git('switch','--detach',source)
     git('config','user.name','github-actions[bot]')
     git('config','user.email','41898282+github-actions[bot]@users.noreply.github.com')
-    update(read(),state['tag'][1:])
+    update(read(),tag[1:])
     require(git('rev-parse','HEAD^{tree}')==git('rev-parse',commit+'^{tree}'),'Unexpected changes')
 
 
