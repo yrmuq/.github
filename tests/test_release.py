@@ -61,28 +61,36 @@ class Release(unittest.TestCase):
             raise AssertionError(path)
         return self.records[-1]
 
-    def test_patch_ignores_maintenance_but_checks_merged_program_changes(self):
+    def test_manual_patch_requires_review_even_for_a_fix_with_an_add_subject(self):
         git('switch','-q','-c','dev')
-        Path('.github/workflows').mkdir(parents=True)
-        Path('.github/workflows/check.yml').write_text('name: Check')
-        git('add','.github')
-        git('commit','-qm','Add shared checks')
-        Path('README.md').write_text('Instructions')
-        git('commit','-qam','Add instructions')
         Path('app.rs').write_text('fn refresh() {}')
         git('add','app.rs')
-        git('commit','-qm','Fix theme switching')
-        with patch.dict(os.environ,FIXES_ONLY='false'), self.assertRaisesRegex(ValueError,'confirmation'):
-            release.check_patch('v1.0.0','HEAD')
-        with patch.dict(os.environ,FIXES_ONLY='true'):
-            release.check_patch('v1.0.0','HEAD')
-            Path('README.md').write_text('New feature')
-            Path('app.rs').write_text('fn feature() {}')
-            git('commit','-qam','Add a feature and its documentation')
-            git('switch','-q','main')
-            git('merge','--no-ff','-q','dev','-m','Merge dev')
-            with self.assertRaisesRegex(ValueError,'Feature'):
-                release.check_patch('v1.0.0','HEAD')
+        git('commit','-qm','Add missing refresh after reconnect')
+        git('switch','-q','main')
+        git('merge','--no-ff','-q','dev','-m','Merge dev')
+        git('push','-q','origin','main')
+        head=git('rev-parse','HEAD')
+        with patch.multiple(release,source=head,event='workflow_dispatch'), patch.object(release,'check_premerge') as gate:
+            with patch.dict(os.environ,FIXES_ONLY='false'), self.assertRaisesRegex(ValueError,'confirmation'):
+                release.prepare(self.project)
+            self.assertEqual(len(self.records),1)
+            gate.reset_mock()
+            with patch.dict(os.environ,FIXES_ONLY='true'):
+                release.prepare(self.project)
+            gate.assert_called_once_with(self.project)
+        state=release.draft_state(self.records[-1])
+        self.assertEqual((state['source'],state['mode'],state['tag']),(head,'patch','v1.0.1'))
+
+    def test_manual_patch_skips_maintenance_only_diff(self):
+        git('tag','v1.0.1')
+        self.records[0]['tag_name']='v1.0.1'
+        Path('README.md').write_text('Instructions')
+        git('commit','-qam','Add instructions')
+        git('push','-q','origin','main')
+        with patch.multiple(release,source=git('rev-parse','HEAD'),event='workflow_dispatch'):
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),1)
+        self.assertFalse(Path('outputs').exists())
 
     def test_premerge_uses_the_same_coverage_as_the_source_scan(self):
         for ecosystem, cargo in [('npm','false'), ('cargo','true')]:

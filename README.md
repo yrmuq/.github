@@ -21,7 +21,10 @@ This repository provides reusable GitHub Actions for project validation, depende
 | --- | --- |
 | `.github/project.yml` | Select a profile and declare the identity, inputs, commands, formats, architectures and version files. |
 | `include_flatpak` | Include the test bundle in one desktop draft. |
-| `bump` | Select a manual major, minor or fixes-only patch. Scheduled runs check main for eligible patches. |
+| `bump` | Select the highest applicable change since the last stable release. Use `major` for breaking changes, `minor` for compatible features and `patch` for fixes alone. |
+| `fixes_only` | Set to `true` for a manual patch after reviewing the program diff for features and breaking changes. |
+
+Ignore commit titles, documentation and CI changes when choosing the version. Scheduled runs check main separately for eligible dependency and security patches.
 
 Use [the infrastructure profile](.github/project.yml) for this repository. [Profile validation](ci/project.py) runs before setup. A container profile supplies Dockerfile paths by variant, the SPDX license identifier and a startup test using `$IMAGE`.
 
