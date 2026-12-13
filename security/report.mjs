@@ -25,6 +25,9 @@ export async function scanFindings(directory, expected, now = Date.now(), cargo 
         throw new Error('The vulnerability report used stale or unverified data');
     }
     const raw = JSON.parse(await readFile(join(directory, 'trivy.json'), 'utf8'));
+    if (process.env.ALLOW_EMPTY === 'true' && raw.SchemaVersion === 2 && raw.Results === undefined) {
+        raw.Results = [];
+    }
     if (raw.SchemaVersion !== 2 || !Array.isArray(raw.Results) ||
         (!cargo && !raw.Results.some(r => r.Packages?.length) && process.env.ALLOW_EMPTY !== 'true') ||
         cargo && !raw.Results.some(result => result.Type === 'cargo' &&

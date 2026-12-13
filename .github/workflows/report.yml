@@ -1,0 +1,15 @@
+name: Infrastructure security
+on:
+  schedule:
+    - cron: "0 9 * * 5"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    uses: ./.github/workflows/trivy.yml
+  sarif:
+    if: github.event_name == 'schedule' && always()
+    needs: scan
+    permissions: {contents: read, actions: read, security-events: write}
+    uses: ./.github/workflows/sarif.yml

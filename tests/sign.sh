@@ -35,6 +35,7 @@ for version in 1 2; do
     flatpak build-bundle repo dist/Fixture-x86_64.flatpak org.example.Fixture stable
     FIRST_RELEASE=true FLATPAK_GPG_KEY="$(gpg --armor --export-secret-keys)" bash "$root/desktop/sign.sh"
     (cd flatpak-repo && sha256sum -c "$work/pages.sha256")
+    ostree --repo="readback-$version" init --mode=archive
     flatpak build-import-bundle "readback-$version" signed/Fixture-x86_64.flatpak
     ref=app/org.example.Fixture/x86_64/stable
     test "$(ostree --repo=readback-$version rev-parse "$ref")" = "$(ostree --repo=flatpak-repo rev-parse "$ref")"

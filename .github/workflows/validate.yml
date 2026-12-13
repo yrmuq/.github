@@ -9,12 +9,19 @@ on:
 permissions:
   contents: read
 jobs:
+  scan:
+    if: github.repository == 'yrmuq/.github' && github.event_name == 'pull_request'
+    uses: ./.github/workflows/trivy.yml
   check:
+    needs: scan
+    if: always() && !cancelled()
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: github.repository == 'yrmuq/.github' && github.event_name == 'pull_request'
+        run: test "${{ needs.scan.result }}" = success
       - run: |
           curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/lint.tgz"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum -c -
