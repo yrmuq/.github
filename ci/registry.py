@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 import subprocess as sp
-from assets import repo
+from assets import digest, digests, repo
 from project import require, run
 
 
@@ -17,6 +17,17 @@ def check_pull(ref):
     run('skopeo','copy','--src-no-creds','--preserve-digests','docker://'+ref,'dir:anonymous')
     import shutil
     shutil.rmtree('anonymous')
+
+
+def verified_targets(release, file, version, commit, registry, variants):
+    require(not release['draft'] and not release['prerelease'] and release['tag_name']==version
+            and release['target_commitish']==commit and digests(release)['images.json']==digest(file),
+            'Published transaction changed')
+    targets=json.loads(file.read_text())
+    require(set(targets)=={registry+('' if k=='default' else '-'+k) for k in variants}, 'Wrong image set')
+    for image,refs in targets.items():
+        require(refs and manifests(image,version)==sorted(refs)==manifests(image,commit),'Version mismatch')
+    return targets
 
 
 def can_retire(item, tag, sha, digest):

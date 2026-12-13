@@ -44,3 +44,21 @@ class Distribution(unittest.TestCase):
             git.return_value='mobile/app'
             self.assertEqual(companion.reusable(draft,self.spec,'revision'),dict(image=sha,images=info['images']))
             self.assertFalse(companion.reusable(draft,self.spec,'outdated'))
+
+    def test_promote_only_the_published_transaction(self):
+        import tempfile
+        import registry
+        with tempfile.TemporaryDirectory() as tmp, patch.object(registry, 'manifests',return_value=['ref']):
+            file = Path(tmp)/'images.json'
+            file.write_text('{"image":["ref"]}')
+            release = dict(draft=False,prerelease=False,tag_name='v1.0.0',target_commitish='sha',
+                           assets=[dict(name=file.name,state='uploaded',digest=registry.digest(file))])
+            args = release,file,'v1.0.0','sha','image',['default']
+            self.assertEqual(registry.verified_targets(*args),{'image':['ref']})
+            release['draft']=True
+            with self.assertRaises(ValueError):
+                registry.verified_targets(*args)
+            release['draft']=False
+            file.write_text('{}')
+            with self.assertRaises(ValueError):
+                registry.verified_targets(*args)

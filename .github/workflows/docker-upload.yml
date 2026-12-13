@@ -6,9 +6,11 @@ on:
       source: {type: string, required: true}
       revision: {type: string, required: true}
       version: {type: string, default: dev}
+      defer_latest: {type: boolean, default: false}
       weekly: {type: boolean, default: false}
 permissions: {contents: read}
 env:
+  DEFER_LATEST: ${{ inputs.defer_latest }}
   MODE: ${{ inputs.mode }}
   COMMIT: ${{ inputs.source }}
   VERSION: ${{ inputs.version }}

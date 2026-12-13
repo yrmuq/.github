@@ -12,6 +12,6 @@
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
 - `ci/recovery.py` — reservation cancellation and independent published crash checks before rollback.
-- `ci/registry.py` — anonymous pulls, OCI index checks and recovery without deleting shared healthy manifests.
+- `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
 - `ci/companion.py` and the companion workflow select independent Docker and client builds, verify retained artifacts and isolate APK signing.

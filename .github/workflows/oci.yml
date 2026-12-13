@@ -8,6 +8,8 @@ on:
       version: {type: string, default: dev}
       weekly: {type: boolean, default: false}
     outputs:
+      matrix:
+        value: ${{ jobs.plan.outputs.matrix }}
       targets:
         value: ${{ jobs.plan.outputs.targets }}
 permissions: {contents: read}
@@ -132,6 +134,7 @@ jobs:
           CARGO: 'false'
           GATE: ${{ (inputs.mode == 'fixture' || inputs.mode == 'report') && 'report' || inputs.weekly && 'weekly' || 'release' }}
         run: |
+          trivy convert --format sarif --ignorefile /dev/null --output report/trivy.sarif report/trivy.json
           cp "$RUNNER_TEMP/trivy-cache/db/metadata.json" report/database.json
           date -u +%FT%TZ > report/scanned-at
           echo "$COMMIT" > report/source-sha
@@ -141,3 +144,10 @@ jobs:
             trivy convert --ignorefile .trivyignore.yaml --format json --list-all-pkgs --show-suppressed --output report/gate.json report/trivy.json
           fi
           node shared-ci/security/report.mjs "$GATE" report "$COMMIT" report/findings.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && github.event_name == 'schedule' && inputs.mode == 'report'
+        with:
+          name: trivy-${{ matrix.variant }}-${{ matrix.arch }}
+          path: report/trivy.sarif
+          if-no-files-found: error
+          overwrite: true

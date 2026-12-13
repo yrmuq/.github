@@ -73,11 +73,23 @@ def publish():
             check_pull(ref)
         for tag in tags:
             verify(tag)
-        if mode=='stable':
+        if mode=='stable' and os.getenv('DEFER_LATEST')!='true':
             run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+version)
             verify('latest')
         results[image]=refs
     Path('images.json').write_text(json.dumps(results))
+
+
+def promote():
+    from registry import verified_targets
+    records = Path('images.json')
+    latest = api('releases/latest')
+    targets = verified_targets(latest, records, version, commit, registry, spec['variants'])
+    run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
+    for image, refs in targets.items():
+        require(api('releases/latest')['id']==latest['id'], 'A newer release exists')
+        run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+version)
+        require(manifests(image,'latest')==sorted(refs),'Wrong promoted manifest')
 
 
 if __name__=='__main__':
@@ -85,5 +97,7 @@ if __name__=='__main__':
         output(matrix=json.dumps(matrix()))
     elif sys.argv[1]=='build':
         build()
+    elif sys.argv[1]=='promote':
+        promote()
     elif sys.argv[1]=='publish':
         publish()
