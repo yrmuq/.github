@@ -31,6 +31,13 @@ class Policy(unittest.TestCase):
             api.assert_called_once_with('releases/11')
         self.assertFalse(assets.reusable({}, release, 'f'*40))
 
+    def test_stable_upgrade_and_native_test_use_desktop_title(self):
+        p = dict(profile='desktop',desktop={'title':'tray-panel'},
+                 commands=dict.fromkeys(['upgrade','test'],'test "$X11_TITLE" = tray-panel'))
+        with patch.dict(os.environ,clear=True):
+            project.run_commands(p,['upgrade','test'])
+            self.assertNotIn('X11_TITLE',os.environ)
+
     def test_desktop_contract(self):
         p = dict(project.read(), profile='desktop',formats=['appimage','flatpak'],
                  architectures=['x86_64'], versions=['renovate.json'],

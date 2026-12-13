@@ -133,10 +133,17 @@ def plan(p):
            architectures=json.dumps(p['architectures']), ecosystem=p['ecosystem'])
 
 
+def run_commands(project, keys):
+    env = os.environ.copy()
+    if project['profile'] == 'desktop':
+        env['X11_TITLE'] = project['desktop']['title']
+    for key in keys:
+        sp.run(['bash','-euo','pipefail','-c', project['commands'][key]],check=True,env=env)
+
+
 if __name__ == '__main__':
     project = read()
     if sys.argv[1] == 'plan':
         plan(project)
     elif sys.argv[1] == 'run':
-        for key in sys.argv[2:]:
-            sp.run(['bash','-euo','pipefail','-c', project['commands'][key]],check=True)
+        run_commands(project, sys.argv[2:])
