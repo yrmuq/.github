@@ -1,0 +1,62 @@
+name: Release containers
+on:
+  workflow_call:
+    inputs:
+      bump: {type: string, required: true}
+      fixes_only: {type: boolean, default: false}
+    secrets:
+      RELEASE_PUSH_TOKEN: {required: false}
+permissions:
+  contents: read
+concurrency:
+  group: stable-release
+  queue: max
+jobs:
+  prepare:
+    uses: ./.github/workflows/reserve.yml
+    permissions: {contents: write, actions: read, pull-requests: read}
+    with:
+      bump: ${{ inputs.bump }}
+      fixes_only: ${{ inputs.fixes_only }}
+  images:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'
+    permissions: {contents: read, packages: write}
+    uses: ./.github/workflows/docker.yml
+    with:
+      mode: stable
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      version: ${{ needs.prepare.outputs.tag }}
+      weekly: ${{ needs.prepare.outputs.mode == 'weekly' }}
+  publish:
+    needs: [prepare, images]
+    permissions: {contents: write, actions: write}
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: distribution-uploads
+      queue: max
+    env:
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+          path: dist
+      - run: python3 shared-ci/ci/release.py stage
+      - run: python3 shared-ci/ci/release.py publish
+        env:
+          PUSH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}

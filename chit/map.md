@@ -7,3 +7,6 @@
 - `default.json` — shared Renovate policy.
 - `security/` — source evidence, vulnerability coverage, release checks and weekly exceptions.
 - `tests/` — release, Renovate and Trivy regression cases.
+- `ci/release.py` — source eligibility, versions, reservations, staging, publication and recovery.
+- `ci/sync.py` — skip builds after idle or version-only sync.
+- `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.

@@ -8,7 +8,7 @@ const repository = process.env.GITHUB_REPOSITORY;
 const merge = process.argv[2];
 if (!/^[0-9a-f]{40}$/.test(merge)) throw new Error('Expected the merge source SHA');
 const run = (program, ...args) => execFileSync(program, args, { encoding: 'utf8' }).trim();
-const dev = run('git', 'rev-parse', `${merge}^2`);
+const dev = process.argv[3] === 'first' ? merge : run('git', 'rev-parse', `${merge}^2`);
 const listing = run('gh', 'api',
     `repos/${repository}/actions/workflows/trivy.yml/runs?event=workflow_dispatch&branch=dev&head_sha=${dev}&status=success`);
 const mergedAt = Date.parse(run('git', 'show', '-s', '--format=%cI', merge));

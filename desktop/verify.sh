@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+field() { yq -r ".$1" .github/project.yml; }
+app=$(field id)
+name=$(field name)
+key=$(field desktop.key)
+url=$(field desktop.url)
+remote=$(field desktop.remote)
+setting="$HOME/.var/app/$app/config/$(field desktop.config)"
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+if [ "$1" = deployed ]; then
+    mkdir -p "$RUNNER_TEMP/live"
+    for item in summary summary.sig "$key"; do
+        curl -fsSL --retry 5 "$url$item" -o "$RUNNER_TEMP/live/$item"
+    done
+    (cd "$RUNNER_TEMP/live" && sha256sum -c "$GITHUB_WORKSPACE/pages.sha256")
+    flatpak install --user --noninteractive "./dist/$name.flatpakref"
+    test "$(flatpak info --user --show-origin "$app")" = "$remote"
+    test "$(flatpak info --user --show-commit "$app")" = "$(cat commit-$(uname -m))"
+    exit
+fi
+tar xf pages/artifact.tar -C flatpak-repo
+(cd flatpak-repo && sha256sum -c "$GITHUB_WORKSPACE/pages.sha256")
+if [ "${FIRST_RELEASE:-false}" != true ]; then
+    flatpak remote-add --user --gpg-import="flatpak-repo/$key" "$remote" "$url"
+    flatpak install --user --noninteractive "$remote" "$app//stable"
+    mkdir -p "$(dirname "$setting")"
+    printf '{"language":"ru"}\n' > "$RUNNER_TEMP/settings"
+    cp "$RUNNER_TEMP/settings" "$setting"
+    flatpak remote-modify --user --url="file://$PWD/flatpak-repo" "$remote"
+    flatpak update --user --noninteractive "$app"
+    cmp "$RUNNER_TEMP/settings" "$setting"
+else
+    flatpak remote-add --user --gpg-import="flatpak-repo/$key" "$remote" "file://$PWD/flatpak-repo"
+    flatpak install --user --noninteractive "$remote" "$app//stable"
+fi
+ostree --repo=flatpak-repo rev-parse "app/$app/$(uname -m)/stable" > "commit-$(uname -m)"
+test "$(flatpak info --user --show-commit "$app")" = "$(cat commit-$(uname -m))"
+test "$(flatpak info --user --show-origin "$app")" = "$remote"
+ostree --repo=check init --mode=archive
+flatpak build-import-bundle check "dist/$name-$(uname -m).flatpak"
+test "$(ostree --repo=check rev-parse "app/$app/$(uname -m)/stable")" = "$(cat commit-$(uname -m))"

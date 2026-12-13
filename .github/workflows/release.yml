@@ -1,209 +1,215 @@
 name: Release
-
 on:
   workflow_call:
     inputs:
-      bump:
-        type: string
-        required: true
-      key_file:
-        type: string
-        required: true
+      bump: {type: string, required: true}
+      fixes_only: {type: boolean, default: false}
+      key_file: {type: string}
     secrets:
-      FLATPAK_GPG_KEY:
-        required: true
-      RELEASE_PUSH_TOKEN:
-        required: false
+      FLATPAK_GPG_KEY: {required: false}
+      RELEASE_PUSH_TOKEN: {required: false}
 permissions:
   contents: read
-
 concurrency:
   group: stable-release
   queue: max
-
 jobs:
+  prepare:
+    uses: ./.github/workflows/reserve.yml
+    permissions: {contents: write, actions: read, pull-requests: read}
+    with:
+      bump: ${{ inputs.bump }}
+      fixes_only: ${{ inputs.fixes_only }}
   packages:
-    env:
-      KEY_FILE: ${{ inputs.key_file }}
-    if: github.ref == 'refs/heads/main'
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile != 'docker'
+    uses: ./.github/workflows/packages.yml
+    with:
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      targets: ${{ needs.prepare.outputs.targets }}
+      architectures: ${{ needs.prepare.outputs.architectures }}
+      mode: stable
+  sign:
+    needs: [prepare, packages]
+    if: needs.prepare.outputs.profile == 'desktop'
     runs-on: ubuntu-26.04
-    timeout-minutes: 180
-    permissions:
-      contents: write
-      actions: read
-    outputs:
-      ready: ${{ steps.prepare.outputs.ready }}
-      version: ${{ steps.prepare.outputs.version }}
-      commit: ${{ steps.prepare.outputs.commit }}
-      source: ${{ steps.source.outputs.source }}
-      cutoff: ${{ steps.source.outputs.cutoff }}
-      mode: ${{ steps.source.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - name: Select the release source
-        id: source
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: |
-          if [ "$BUMP" = patch ]; then
-            git fetch origin refs/heads/main:refs/remotes/origin/main
-            git switch --detach origin/main
-          else
-            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
-          fi
-          case "$BUMP" in
-            patch) mode=weekly ;;
-            minor) mode=feature ;;
-            major) mode=major ;;
-            *) exit 1 ;;
-          esac
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "cutoff=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/tools
-        if: steps.source.outputs.source != ''
-      - name: Check the release trigger and reserve a version
-        id: prepare
-        if: steps.source.outputs.source != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_CUTOFF: ${{ steps.source.outputs.cutoff }}
-          MODE: ${{ steps.source.outputs.mode }}
-          SOURCE: ${{ steps.source.outputs.source }}
-          BEFORE: ${{ github.event.before }}
-        run: '"$DIST_TOOLS" prepare "$MODE" "$SOURCE" "$BEFORE"'
-      - name: Verify the exact pre-merge Trivy report
-        if: steps.prepare.outputs.ready == 'true' && steps.source.outputs.mode != 'weekly'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE: ${{ steps.source.outputs.source }}
-        run: node packaging/security/premerge.mjs "$SOURCE"
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.prepare.outputs.ready == 'true'
         with:
           repository: yrmuq/.github
-          ref: main
+          ref: ${{ needs.prepare.outputs.revision }}
           path: shared-ci
-          sparse-checkout: desktop
           persist-credentials: false
-      - name: Load desktop test settings
-        if: steps.prepare.outputs.ready == 'true'
-        run: |
-          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
-          if test -f .github/desktop.env; then cat .github/desktop.env >> "$GITHUB_ENV"; fi
-      - uses: ./.github/actions/setup
-        if: steps.prepare.outputs.ready == 'true'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          cache: appimage
-          flatpak: stable
-      - name: Validate source
-        if: steps.prepare.outputs.ready == 'true'
-        run: sh packaging/check.sh
-      - name: Import the Flatpak signing key and retain signed history
-        if: steps.prepare.outputs.ready == 'true'
+          pattern: package-*-flatpak
+          merge-multiple: true
+          path: dist
+          digest-mismatch: error
+      - run: |
+          test "$(git rev-parse HEAD)" = "${{ needs.prepare.outputs.commit }}"
+          python3 shared-ci/ci/project.py validate
+          sh shared-ci/desktop/install.sh flatpak ostree gnupg
+      - run: bash shared-ci/desktop/sign.sh
         env:
           FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
-        run: sh packaging/flatpak/prepare.sh
-      - name: Build and verify stable packages
-        if: steps.prepare.outputs.ready == 'true'
-        run: |
-          sh packaging/release/build.sh
-          sh shared-ci/desktop/inspect.sh dist/*-x86_64.AppImage
-          sh packaging/flatpak/publish.sh
-          "$DIST_TOOLS" write-checksums
-          sh packaging/flatpak/check.sh
-          sh packaging/tests/native-flatpak.sh stable
+          FIRST_RELEASE: ${{ needs.prepare.outputs.first }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.prepare.outputs.ready == 'true'
         with:
-          name: stable-packages
-          path: dist/
-          if-no-files-found: error
-      - name: Record the signed Flatpak repository checksums
-        if: steps.prepare.outputs.ready == 'true'
-        run: (cd flatpak-repo && sha256sum summary summary.sig "$KEY_FILE") > "$RUNNER_TEMP/pages.sha256"
+          name: signed
+          path: signed/
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.prepare.outputs.ready == 'true'
         with:
-          name: pages-checksums
-          path: ${{ runner.temp }}/pages.sha256
-          if-no-files-found: error
+          name: metadata
+          path: pages.sha256
+          overwrite: true
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: steps.prepare.outputs.ready == 'true'
         with:
           path: flatpak-repo
-  smoke:
-    needs: packages
-    if: needs.packages.outputs.ready == 'true'
-    uses: yrmuq/.github/.github/workflows/appimage-smoke.yml@main
-    with:
-      artifact: stable-packages
-  publish:
-    needs: [packages, smoke]
-    if: needs.packages.outputs.ready == 'true'
+  upgrade:
+    needs: [prepare, sign]
+    strategy:
+      matrix:
+        arch: ${{ fromJSON(needs.prepare.outputs.architectures) }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: metadata
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+          path: pages
+      - env:
+          FIRST_RELEASE: ${{ needs.prepare.outputs.first }}
+          CHANNEL: stable
+        run: |
+          sh shared-ci/desktop/setup.sh
+          mkdir flatpak-repo
+          bash shared-ci/desktop/verify.sh candidate
+          python3 shared-ci/ci/project.py run upgrade test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: committed-${{ matrix.arch }}
+          path: commit-*
+          overwrite: true
+  stage:
+    needs: [prepare, upgrade]
+    permissions: {contents: write}
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    concurrency:
-      group: distribution-uploads
-      queue: max
-    permissions:
-      contents: write
-      actions: write
-      pages: write
-      id-token: write
+    env:
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*-appimage
+          path: dist
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: dist
+          digest-mismatch: error
+      - run: python3 shared-ci/ci/release.py stage
+  pages:
+    needs: [prepare, stage]
+    permissions: {contents: read, pages: write, id-token: write}
+    runs-on: ubuntu-26.04
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_CUTOFF: ${{ needs.packages.outputs.cutoff }}
-      MODE: ${{ needs.packages.outputs.mode }}
-      KEY_FILE: ${{ inputs.key_file }}
-      VERSION: ${{ needs.packages.outputs.version }}
-      SOURCE: ${{ needs.packages.outputs.source }}
-      COMMIT: ${{ needs.packages.outputs.commit }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ needs.packages.outputs.source }}
-      - uses: ./.github/actions/tools
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: stable-packages
-          path: dist
-      - name: Verify transferred assets before deploying
-        run: '"$DIST_TOOLS" verify-checksums'
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: pages
+  verify:
+    needs: [prepare, pages]
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pages-checksums
-          path: ${{ runner.temp }}
-      - name: Verify the deployed signed Flatpak repository
+          name: metadata
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: committed-x86_64
+      - run: |
+          sh shared-ci/desktop/install.sh flatpak
+          bash shared-ci/desktop/verify.sh deployed
+  publish:
+    needs: [prepare, verify]
+    permissions: {contents: write, actions: write}
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: distribution-uploads
+      queue: max
+    env:
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - run: python3 shared-ci/ci/release.py deployed
+      - run: python3 shared-ci/ci/release.py publish
         env:
-          PAGES_URL: ${{ steps.pages.outputs.page_url }}
-        run: |
-          cd "$RUNNER_TEMP"
-          for file in summary summary.sig "$KEY_FILE"; do
-            curl --fail --location --retry 10 --retry-all-errors --retry-delay 5 \
-              "${PAGES_URL%/}/$file" -o "$file"
-          done
-          sha256sum -c pages.sha256
-      - name: Publish stable release and sync versions
-        env:
-          RELEASE_PUSH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}
-        run: |
-          "$DIST_TOOLS" publish "$MODE" "$VERSION" "$SOURCE" "$COMMIT"
-          gh workflow run verify-packages.yml --ref main -f "tag=v$VERSION"
-  sync:
-    needs: publish
-    permissions:
-      contents: write
-      actions: write
-    uses: yrmuq/.github/.github/workflows/sync-dev.yml@main
-    with:
-      release: true
+          PUSH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}

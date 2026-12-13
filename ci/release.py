@@ -1,0 +1,199 @@
+"""Version transactions. A reservation pins the source even if the default branch moves."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+import tomllib
+from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
+from project import ROOT, changed, git, output, read, require, run
+
+VERSION = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
+source = os.getenv('GITHUB_SHA')
+mode = os.getenv('BUMP')
+event = os.getenv('GITHUB_EVENT_NAME')
+
+
+def allocate(last, mode, occupied):
+    valid = [tuple(map(int,m.groups())) for t in occupied if (m:=VERSION.fullmatch(t.split('/')[-1]))]
+    if not last:
+        require(not valid,'Ambiguous prior version history')
+        return 'v0.1.0'
+    major, minor, patch = map(int, VERSION.fullmatch(last).groups())
+    if mode in ('patch','weekly'):
+        v = (major,minor,1+max([patch]+[z for x,y,z in valid if (x,y)==(major,minor)]))
+    elif mode=='major':
+        v = (major+1,0,0)
+    else:
+        require(mode=='minor','Unknown release mode')
+        v = (major,minor+1,0)
+    require(v not in valid, 'Version occupied')
+    return 'v%d.%d.%d' % v
+
+
+def update(p, value):
+    for path in p['versions']:
+        f=Path(path)
+        text=f.read_text()
+        if path=='VERSION':
+            text=value+'\n'
+        elif f.name in ['Cargo.toml','Cargo.lock']:
+            key = re.escape(tomllib.loads(f.with_name('Cargo.toml').read_text())['package']['name'])
+            prefix = r'\[package\]\n(?:[^\[]*?\n)?' if f.suffix=='.toml' else r'\[\[package\]\]\nname = "'+key+r'"\n'
+            text,count=re.subn('('+prefix+r'version = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
+            require(count==1,'Version field missing or ambiguous: '+path)
+        elif f.name in ('package.json','package-lock.json'):
+            metadata=json.loads(text)
+            metadata['version']=value
+            if 'packages' in metadata:
+                metadata['packages']['']['version']=value
+            text=json.dumps(metadata,indent=2,ensure_ascii=False)+'\n'
+        else:
+            raise ValueError('Unsupported version field '+path)
+        f.write_text(text)
+    git('add','--',*p['versions'])
+    git('commit','-m','Version '+value)
+
+
+def weekly(base, head):
+    history=git('rev-list','--first-parent',base+'..'+head).splitlines()
+    for commit in history:
+        if not changed(commit+'^',commit):
+            continue
+        prs=api('commits/'+commit+'/pulls')
+        matches=[pr for pr in prs if pr['merged_at'] and pr['merge_commit_sha']==commit
+                 and pr['base']['ref']=='main' and pr['base']['repo']['full_name']==repo
+                 and pr['user']['login']=='renovate[bot]']
+        if len(matches)!=1:
+            print('::notice::Unconfirmed dependency or security change '+commit)
+            return False
+    return True
+
+
+def draft_state(r):
+    try:
+        state=json.loads(r['body'])
+        return state if state['schema']==1 and r['tag_name']==state['tag'] else None
+    except (ValueError,TypeError,KeyError):
+        return None
+
+
+def save(state, **changes):
+    state.update(changes)
+    rid=state['id']
+    current=api(f'releases/{rid}')
+    require(current['draft'] and current['tag_name']==state['tag'] and
+            current['target_commitish']==state['commit'],'Reservation changed')
+    api(f'releases/{rid}','PATCH',dict(body=json.dumps(state,sort_keys=True)))
+
+
+def prepare(p):
+    global mode
+    if event=='schedule':
+        mode='weekly'
+    require(mode in ('major','minor','patch','weekly') and (event=='schedule')==(mode=='weekly'),'Invalid mode')
+    records=releases()
+    pending=[r for r in records if r['draft'] and r['tag_name']!='dev']
+    tags=git('tag','--list').splitlines()
+    if pending:
+        if event=='schedule':
+            return print('::notice::Unfinished reservation')
+        require(len(pending)==1,'Ambiguous reservations')
+        state=draft_state(pending[0])
+        require(state and state['mode']==mode and state['source']==source and
+                state['id']==pending[0]['id'] and state['commit']==pending[0]['target_commitish']
+                and git('rev-parse',state['ref']+'^{commit}')==state['commit'],'Retry the original run')
+    else:
+        require(git('rev-parse','origin/main')==source,'Source changed')
+        published=[r for r in records if not r['draft'] and not r['prerelease']]
+        last=api('releases/latest')['tag_name'] if published else None
+        if last:
+            git('merge-base','--is-ancestor',last,source)
+            if not changed(last,source):
+                return print('::notice::No program changes')
+        if mode=='weekly':
+            if not last or not weekly(last,source):
+                return print('::notice::Weekly patch ineligible')
+        else:
+            parents=git('show','-s','--format=%P',source).split()
+            if last or len(parents)==2:
+                require(len(parents)==2 and git('rev-parse',source+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'Unexpected merge')
+                run('node',str(ROOT/'security/premerge.mjs'),source)
+            else:
+                require(git('rev-parse','origin/dev')==source,'Unexpected first release')
+                run('node',str(ROOT/'security/premerge.mjs'),source,'first')
+            if mode=='patch' and last:
+                require(os.environ.get('FIXES_ONLY')=='true','Explicit fixes-only confirmation required')
+                subjects=git('log','--no-merges','--format=%s',last+'..'+source).splitlines()
+                require(not any(s.startswith('Add ') for s in subjects),'Feature changes require review')
+        tag=allocate(last,mode,tags+[r['tag_name'] for r in records])
+        update(p,tag[1:])
+        commit=git('rev-parse','HEAD')
+        ref=f'reserved/{mode}/{source}/{tag}'
+        state=dict(schema=1,source=source,mode=mode,tag=tag,commit=commit,ref=ref,prior=last,
+                   revision=git('-C',str(ROOT),'rev-parse','HEAD'),run=os.environ['GITHUB_RUN_ID'])
+        git('push','origin',f'{commit}:refs/tags/{ref}')
+        r=api('releases','POST',dict(draft=True,tag_name=tag,target_commitish=commit,name=tag,body=json.dumps(state)))
+        save(state,id=r['id'])
+    output(ready='true',first=str(not state['prior']).lower(),revision=state['revision'],commit=state['commit'],mode=mode,tag=state['tag'],
+           rid=state['id'],profile=p['profile'],cargo=str(p['ecosystem']=='cargo').lower(),
+           targets=json.dumps(p['formats']),architectures=json.dumps(p['architectures']))
+
+
+def record():
+    r=api('releases/'+os.environ['RID'])
+    s=draft_state(r)
+    require(s and s['id']==r['id'] and s['commit']==os.environ['COMMIT']
+            and s['commit']==r['target_commitish'] and s['source']==source and r['draft'],'Wrong reservation')
+    return s
+
+
+def stage(p):
+    s=record()
+    expected=files(p,True)
+    manifest=dist/'SHA256SUMS'
+    manifest.write_text(''.join(f"{h[7:]}  {name}\n" for name,h in sorted(expected.items())))
+    expected[manifest.name]=digest(manifest)
+    if s.get('deployed'):
+        require(s['assets']==expected,'Previously deployed bytes differ')
+    upload(api(f"releases/{s['id']}"),expected)
+    save(s,assets=expected)
+
+
+def publish(p):
+    s=record()
+    r=api(f"releases/{s['id']}")
+    if p['profile']=='desktop':
+        require(s.get('deployed'),'Verify Flatpak deployment first')
+    require(digests(r)==s['assets'],'Release asset mismatch')
+    tag=s['tag']
+    head=api('git/ref/heads/main')['object']['sha']
+    require(head in (source,s['commit']),'main moved; reconcile before publication')
+    if head!=s['commit']:
+        token=os.getenv('PUSH_TOKEN')
+        require(token,'No verified version push identity')
+        sp.run(['git','-c','http.https://github.com/.extraheader=','-c','credential.helper=!gh auth git-credential',
+                'push','origin',s['commit']+':refs/heads/main'],env=dict(os.environ,GH_TOKEN=token),check=True)
+    require(api('git/ref/heads/main')['object']['sha']==s['commit'],'Version commit mismatch')
+    notes='### Changed\n\n- Updated dependencies and security fixes.' if s['mode']=='weekly' else '### Changed\n\n- Updated the stable distribution.'
+    api(f"releases/{s['id']}",'PATCH',dict(draft=False,prerelease=False,make_latest='true',body=notes))
+    live=api('releases/latest')
+    require(live['id']==s['id'] and digests(live)==s['assets'] and
+            api('git/ref/tags/'+tag)['object']['sha']==s['commit'],'Check published tag and assets')
+    cleanup(s['commit'])
+    if p['profile']=='desktop':
+        run('gh','workflow','run','verify-packages.yml','--ref','main','-f','tag='+tag)
+
+
+if __name__=='__main__':
+    p=read()
+    action=sys.argv[1]
+    if action=='prepare':
+        prepare(p)
+    elif action=='stage':
+        stage(p)
+    elif action=='deployed':
+        save(record(),deployed=True)
+    elif action=='publish':
+        publish(p)

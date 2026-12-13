@@ -1,0 +1,87 @@
+"""BuildKit OCI outputs remain immutable between checking and registry copy."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+from assets import api, digest, repo
+from project import output, read, require, run
+
+project=read()
+spec=project['docker']
+registry='ghcr.io/'+repo.lower()
+commit=os.environ['COMMIT']
+version=os.environ['VERSION']
+mode=os.environ['MODE']
+
+
+def matrix():
+    arches=['x86_64'] if mode=='dev' else project['architectures']
+    return [dict(variant=name, file=path, arch='amd64' if arch=='x86_64' else 'arm64')
+            for name,path in spec['variants'].items() for arch in arches]
+
+
+def build():
+    arch=os.environ['ARCH']
+    name=os.environ['VARIANT']
+    scope=f'{name}-{arch}-{mode}'
+    labels={'version':version,'revision':commit,'source':'https://github.com/'+repo,'licenses':spec['license']}
+    args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
+          '--cache-from','type=gha,scope='+scope,'--cache-to','type=gha,mode=max,scope='+scope,
+          '--provenance=false','--output','type=oci,dest=image.tar']
+    for k,v in labels.items():
+        args+=['--label','org.opencontainers.image.'+k+'='+v]
+    sp.run(args+['.'],check=True)
+    ref='oci-archive:image.tar'
+    info=json.loads(run('skopeo','inspect',ref))
+    require(info['Architecture']==arch and all(info['Labels'].get('org.opencontainers.image.'+k)==v
+            for k,v in labels.items()),'Invalid architecture or OCI labels')
+    run('skopeo','copy',ref,'docker-daemon:local/test:ci')
+    sp.run(['bash','-euo','pipefail','-c',project['commands']['test']],env=dict(os.environ,IMAGE='local/test:ci'),check=True)
+    Path('metadata.json').write_text(json.dumps(dict(digest=info['Digest'],archive=digest(Path('image.tar')),
+        commit=commit,variant=name,arch=arch)))
+
+
+def publish():
+    if mode=='dev':
+        require(api('git/ref/heads/dev')['object']['sha']==commit,'Stale dev image')
+    else:
+        require(re.fullmatch(r'v\d+\.\d+\.\d+',version) and mode=='stable','Wrong release mode')
+    run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
+    results={}
+    for variant in spec['variants']:
+        image=registry+('' if variant=='default' else '-'+variant)
+        refs=[]
+        for target in matrix():
+            if target['variant']!=variant:
+                continue
+            arch=target['arch']
+            folder=Path('images')/f'oci-{variant}-{arch}'
+            item=json.loads((folder/'metadata.json').read_text())
+            tar=folder/'image.tar'
+            require((variant,arch,commit,digest(tar))==(item['variant'],item['arch'],item['commit'],item['archive']),'Image mismatch')
+            ref=image+'@'+item['digest']
+            run('skopeo','copy','--preserve-digests','oci-archive:'+str(tar),'docker://'+ref)
+            refs.append(ref)
+        tags=['dev'] if mode=='dev' else [version,commit]
+        run('docker','buildx','imagetools','create',*[v for tag in tags for v in ['-t',image+':'+tag]],*refs)
+        def verify(tag):
+            raw=run('skopeo','inspect','--no-creds','--raw','docker://'+image+':'+tag)
+            require({image+'@'+m['digest'] for m in json.loads(raw)['manifests']}==set(refs),'Wrong manifest')
+        for tag in tags:
+            verify(tag)
+        if mode=='stable':
+            run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+version)
+            verify('latest')
+        results[image]=refs
+    Path('images.json').write_text(json.dumps(results))
+
+
+if __name__=='__main__':
+    if sys.argv[1]=='plan':
+        output(matrix=json.dumps(matrix()))
+    elif sys.argv[1]=='build':
+        build()
+    elif sys.argv[1]=='publish':
+        publish()

@@ -41,3 +41,32 @@ class Policy(unittest.TestCase):
             project.validate(p)
             with self.assertRaises(ValueError):
                 project.validate(dict(p,id='other'))
+
+    def test_versions(self):
+        from release import allocate
+        self.assertEqual(allocate(None,'minor',[]),'v0.1.0')
+        occupied=['v1.0.0','retired/v1.0.2','reserved/source/v1.0.4']
+        for mode in ('patch','weekly'):
+            self.assertEqual(allocate('v1.0.0',mode,occupied),'v1.0.5')
+        self.assertEqual(allocate('v1.0.0','major',occupied),'v2.0.0')
+        with self.assertRaises(ValueError):
+            allocate('v1.0.0','minor',['v1.1.0'])
+
+    def test_weekly(self):
+        import release
+        with patch.object(release,'git',return_value='feature\ndependency'), patch.object(release,'changed',return_value=True), patch.object(release,'api',return_value=[]):
+            self.assertFalse(release.weekly('v1.0.0','candidate'))
+
+    def test_docker_stage(self):
+        import tempfile
+        p=dict(project.read(), profile='docker',formats=['docker'],architectures=['x86_64','aarch64'],
+               versions=['renovate.json'],commands={'check':'true','test':'true'})
+        with tempfile.NamedTemporaryFile(dir='.',mode='w') as f:
+            p['docker']={'variants':{'default':Path(f.name).name}, 'license':'MIT'}
+            f.write('FROM ubuntu:26.04@sha256:'+'1'*64+'\n')
+            f.flush()
+            project.validate(p)
+            f.write('FROM ubuntu:latest\n')
+            f.flush()
+            with self.assertRaises(ValueError):
+                project.validate(p)

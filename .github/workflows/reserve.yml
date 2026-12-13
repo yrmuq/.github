@@ -1,0 +1,77 @@
+name: Reserve and verify a release
+on:
+  workflow_call:
+    inputs:
+      bump: {type: string, required: true}
+      fixes_only: {type: boolean, default: false}
+    outputs:
+      ready:
+        value: ${{ jobs.prepare.outputs.ready }}
+      first:
+        value: ${{ jobs.prepare.outputs.first }}
+      revision:
+        value: ${{ jobs.prepare.outputs.revision }}
+      commit:
+        value: ${{ jobs.prepare.outputs.commit }}
+      mode:
+        value: ${{ jobs.prepare.outputs.mode }}
+      tag:
+        value: ${{ jobs.prepare.outputs.tag }}
+      rid:
+        value: ${{ jobs.prepare.outputs.rid }}
+      profile:
+        value: ${{ jobs.prepare.outputs.profile }}
+      cargo:
+        value: ${{ jobs.prepare.outputs.cargo }}
+      targets:
+        value: ${{ jobs.prepare.outputs.targets }}
+      architectures:
+        value: ${{ jobs.prepare.outputs.architectures }}
+permissions: {contents: read}
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions: {contents: write, actions: read, pull-requests: read}
+    outputs:
+      ready: ${{ steps.plan.outputs.ready }}
+      first: ${{ steps.plan.outputs.first }}
+      revision: ${{ steps.plan.outputs.revision }}
+      commit: ${{ steps.plan.outputs.commit }}
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
+      rid: ${{ steps.plan.outputs.rid }}
+      profile: ${{ steps.plan.outputs.profile }}
+      cargo: ${{ steps.plan.outputs.cargo }}
+      targets: ${{ steps.plan.outputs.targets }}
+      architectures: ${{ steps.plan.outputs.architectures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ 'main' }}
+          path: shared-ci
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          FIXES_ONLY: ${{ inputs.fixes_only }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 shared-ci/ci/release.py prepare
+  security:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    uses: ./.github/workflows/trivy.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      gate: ${{ needs.prepare.outputs.mode == 'weekly' && 'weekly' || 'release' }}
+      cargo: ${{ needs.prepare.outputs.cargo == 'true' }}
