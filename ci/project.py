@@ -81,6 +81,8 @@ def validate(p):
                 and re.fullmatch('[a-f0-9]{64}', d['key_sha256']), 'Invalid Pages settings')
         require(not Path(d['config']).is_absolute() and '..' not in Path(d['config']).parts, 'Config path')
         require({'test','upgrade'} <= commands.keys(), 'Missing package tests')
+    if p['profile'] not in ('desktop','docker'):
+        require(p.get('assets') and all(re.fullmatch(r'[A-Za-z0-9._+-]+',name) for name in p['assets']), 'Missing output files')
     if p['profile'] == 'docker':
         require(p['formats'] == ['docker'], 'Docker profile')
         d = p['docker']

@@ -24,8 +24,9 @@ jobs:
   publish:
     needs: checks
     if: >-
-      (inputs.mode == 'dev' && github.ref == 'refs/heads/dev') ||
-      (inputs.mode == 'stable' && github.ref == 'refs/heads/main')
+      needs.checks.outputs.targets != '[]' &&
+      ((inputs.mode == 'dev' && github.ref == 'refs/heads/dev') ||
+      (inputs.mode == 'stable' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-26.04
     permissions: {contents: read, packages: write}
     concurrency:

@@ -7,6 +7,9 @@ on:
       revision: {type: string, required: true}
       version: {type: string, default: dev}
       weekly: {type: boolean, default: false}
+    outputs:
+      targets:
+        value: ${{ jobs.plan.outputs.targets }}
 permissions: {contents: read}
 env:
   MODE: ${{ inputs.mode }}
@@ -17,11 +20,12 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      targets: ${{ steps.profile.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,10 +35,13 @@ jobs:
           persist-credentials: false
       - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
         run: cp tests/container/project.yml .github/project.yml
+      - id: profile
+        run: python3 shared-ci/ci/project.py plan
       - id: plan
         run: python3 shared-ci/ci/docker.py plan
   image:
     needs: plan
+    if: needs.plan.outputs.targets != '[]'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     strategy:
       fail-fast: false
