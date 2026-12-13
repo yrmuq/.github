@@ -123,6 +123,13 @@ def restore_untagged(r):
     return write_draft(s)
 
 
+def check_premerge(p, first=False):
+    args = ['node', str(ROOT/'security/premerge.mjs'), source]
+    if first:
+        args.append('first')
+    run(*args, env=dict(os.environ, CARGO=str(p['ecosystem']=='cargo').lower()))
+
+
 def prepare(p):
     global mode
     if event=='schedule':
@@ -156,10 +163,10 @@ def prepare(p):
             parents=git('show','-s','--format=%P',source).split()
             if last or len(parents)==2:
                 require(len(parents)==2 and git('rev-parse',source+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'Unexpected merge')
-                run('node',str(ROOT/'security/premerge.mjs'),source)
+                check_premerge(p)
             else:
                 require(git('rev-parse','origin/dev')==source,'Unexpected first release')
-                run('node',str(ROOT/'security/premerge.mjs'),source,'first')
+                check_premerge(p, first=True)
             if mode=='patch' and last:
                 check_patch(last,source)
         tag=allocate(last,mode,tags+[r['tag_name'] for r in records])

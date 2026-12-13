@@ -84,6 +84,14 @@ class Release(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Feature'):
                 release.check_patch('v1.0.0','HEAD')
 
+    def test_premerge_uses_the_same_coverage_as_the_source_scan(self):
+        for ecosystem, cargo in [('npm','false'), ('cargo','true')]:
+            for first in (True, False):
+                with self.subTest(ecosystem=ecosystem, first=first), patch.object(release,'run') as command:
+                    release.check_premerge(dict(ecosystem=ecosystem), first)
+                    self.assertEqual(command.call_args.kwargs['env']['CARGO'], cargo)
+                    self.assertEqual(command.call_args.args[2:], (self.head,'first') if first else (self.head,))
+
     def test_exact_weekly_reservation(self):
         release.prepare(self.project)
         state=release.draft_state(self.records[-1])
