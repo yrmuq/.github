@@ -80,3 +80,12 @@ class Policy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 recovery.cancel(10,'a'*40)
             api.assert_called_once_with('releases/10')
+
+    def test_retire_only_the_broken_oci_index(self):
+        from registry import can_retire
+        tags=['v1.0.0','commit']
+        entry={'name':'digest','metadata':{'container':{'tags':tags}}}
+        self.assertTrue(can_retire(entry,*tags,'digest'))
+        self.assertFalse(can_retire(entry,*tags,'other'))
+        tags.append('latest')
+        self.assertFalse(can_retire(entry,'v1.0.0','commit','digest'))

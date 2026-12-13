@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
+from registry import check_pull, manifests
 from assets import api, digest, repo
 from project import output, read, require, run
 
@@ -25,7 +26,7 @@ def matrix():
 def build():
     arch=os.environ['ARCH']
     name=os.environ['VARIANT']
-    scope=f'{name}-{arch}-{mode}'
+    scope=f'{name}-{arch}-{mode}-{digest(Path(spec["variants"][name]))[7:23]}'
     labels={'version':version,'revision':commit,'source':'https://github.com/'+repo,'licenses':spec['license']}
     args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
           '--cache-from','type=gha,scope='+scope,'--cache-to','type=gha,mode=max,scope='+scope,
@@ -67,8 +68,9 @@ def publish():
         tags=['dev'] if mode=='dev' else [version,commit]
         run('docker','buildx','imagetools','create',*[v for tag in tags for v in ['-t',image+':'+tag]],*refs)
         def verify(tag):
-            raw=run('skopeo','inspect','--no-creds','--raw','docker://'+image+':'+tag)
-            require({image+'@'+m['digest'] for m in json.loads(raw)['manifests']}==set(refs),'Wrong manifest')
+            require(manifests(image,tag)==sorted(refs),'Wrong manifest')
+        for ref in refs:
+            check_pull(ref)
         for tag in tags:
             verify(tag)
         if mode=='stable':

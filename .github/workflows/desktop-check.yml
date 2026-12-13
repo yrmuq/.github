@@ -37,3 +37,11 @@ jobs:
       targets: ${{ needs.plan.outputs.targets }}
       architectures: ${{ needs.plan.outputs.architectures }}
       mode: check
+  containers:
+    needs: plan
+    if: needs.plan.outputs.profile == 'docker'
+    uses: ./.github/workflows/oci.yml
+    with:
+      source: ${{ github.sha }}
+      revision: ${{ needs.plan.outputs.revision }}
+      mode: check

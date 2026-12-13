@@ -34,3 +34,7 @@ Use [the infrastructure profile](.github/project.yml) for this repository. [Prof
 Call [shared workflows](.github/workflows) at `yrmuq/.github/.github/workflows/<name>.yml@main`. Extend `github>yrmuq/.github` in `renovate.json`. Use the desktop release workflow for signed Pages distribution and the Docker release workflow for GHCR. Forward only the secrets required by the selected workflow.
 
 Retry failed jobs in the original run to keep the reservation. On a confirmed shared regression, pause affected deployments, restore the last verified revision in a new protected commit, validate callers, then retry affected jobs.
+
+For Docker projects call `docker.yml` for dev, `docker-release.yml` for stable releases and `docker-recover.yml` for confirmed crash investigations. Use [the container fixture](tests/container/project.yml) as the profile reference. The test command receives the local image name via `IMAGE`. GHCR publication requires the repository to have write access and the resulting package to permit anonymous pulls.
+
+[Recovery](.github/workflows/recover.yml) requires the exact unpublished draft ID and version commit for cancellation. Automatic withdrawal requires two independent crash reproductions against the same published digest. Ambiguous failures and unavailable baselines require investigation. Preserve the Git tag of a withdrawn version.

@@ -50,7 +50,20 @@ def fetch(record,name,folder):
     return path
 
 
+def container_probe(record,variant):
+    images=json.loads(fetch(record,'images.json',record['tag']).read_text())
+    require(variant in images and variant.startswith('ghcr.io/'+repo.lower()),'Unknown image')
+    from registry import manifests
+    require(manifests(variant,record['tag'])==sorted(images[variant]),'Changed index')
+    image=variant+':'+record['tag']
+    run('docker','pull',image)
+    result=sp.run(['docker','run','--rm','--network=none','--read-only',image],timeout=45)
+    return result.returncode
+
+
 def probe(p,record):
+    if p['profile']=='docker':
+        return container_probe(record,os.environ['IMAGE'])
     name=p['name']+'-x86_64.AppImage'
     path=fetch(record,name,record['tag'])
     path.chmod(0o755)
@@ -95,14 +108,22 @@ def withdraw(p):
     data=verified()
     bad=data['bad']
     previous=data['prior']
-    if previous:
+    if p['profile']=='docker':
+        from registry import restore as restore_images
+        require(previous,'No safe image fallback')
+        run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
+        restore_images(bad,previous,json.loads(fetch(bad,'images.json','failed').read_text()),
+                       json.loads(fetch(previous,'images.json','good').read_text()))
+    elif previous:
         key=p['desktop']['key']
         for name in ('summary','summary.sig',key):
             run('curl','-fsSL','--retry','5',p['desktop']['url']+name,'-o',name)
         run('sha256sum','-c','pages.sha256')
+    if previous:
         api(f"releases/{previous['rid']}",'PATCH',dict(make_latest='true'))
         require(identity(api('releases/latest'))==previous,'Failed to restore Latest')
-        fetch(previous,p['name']+'-x86_64.AppImage.zsync','restored')
+        if p['profile']=='desktop':
+            fetch(previous,p['name']+'-x86_64.AppImage.zsync','restored')
     require(identity(api(f"releases/{bad['rid']}"))==bad,'Changed release')
     api(f"releases/{bad['rid']}",'DELETE')
     require(not any(r['id']==bad['rid'] for r in releases()),'Withdrawal incomplete')

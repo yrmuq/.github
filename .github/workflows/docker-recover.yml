@@ -1,0 +1,105 @@
+name: Recover container distribution
+on:
+  workflow_call:
+    inputs:
+      action: {type: string, required: true}
+      tag: {type: string}
+      image: {type: string, required: true}
+      reservation: {type: string}
+      commit: {type: string}
+permissions: {contents: read}
+concurrency:
+  group: stable-release
+  queue: max
+jobs:
+  cancel:
+    if: inputs.action == 'cancel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ 'main' }}
+          path: shared-ci
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RID: ${{ inputs.reservation }}
+          COMMIT: ${{ inputs.commit }}
+        run: python3 shared-ci/ci/recovery.py cancel
+  first:
+    if: inputs.action == 'investigate' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    outputs:
+      evidence: ${{ steps.plan.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ 'main' }}
+          path: shared-ci
+          persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh skopeo
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image }}
+          TAG: ${{ inputs.tag }}
+        run: python3 shared-ci/ci/recovery.py probe
+  second:
+    if: inputs.action == 'investigate' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    outputs:
+      evidence: ${{ steps.plan.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ 'main' }}
+          path: shared-ci
+          persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh skopeo
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image }}
+          TAG: ${{ inputs.tag }}
+        run: python3 shared-ci/ci/recovery.py probe
+  withdraw:
+    needs: [first, second]
+    runs-on: ubuntu-26.04
+    permissions: {contents: write, packages: write}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FIRST: ${{ needs.first.outputs.evidence }}
+      SECOND: ${{ needs.second.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ 'main' }}
+          path: shared-ci
+          persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh skopeo
+      - run: python3 shared-ci/ci/recovery.py withdraw
