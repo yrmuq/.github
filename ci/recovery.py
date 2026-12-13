@@ -1,0 +1,123 @@
+"""Reconcile a draft or an independently reproduced crash. Never remove a stable tag."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+from assets import api, digest, digests, releases, repo
+from project import git, output, read, require, run
+from release import VERSION, draft_state
+
+
+def cancel(rid, commit):
+    r=api(f'releases/{rid}')
+    s=draft_state(r)
+    require(r['draft'] and s and s['id']==rid and s['commit']==commit==r['target_commitish']
+            and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'Not the requested draft')
+    ref=f"reserved/{s['mode']}/{s['source']}/{s['tag']}"
+    require(s['ref']==ref and git('rev-parse',ref+'^{commit}')==commit,'Reservation mismatch')
+    require(not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying')
+            and api('git/ref/heads/main')['object']['sha']==s['source'],'Reconcile deployment first')
+    require(api(f"actions/runs/{int(s['run'])}")['status']=='completed','Run still active')
+    require(digests(r)==s.get('assets',{}),'Check partial uploads')
+    api(f'releases/{rid}','DELETE')
+    api('git/refs/tags/'+ref,'DELETE')
+
+
+def identity(release):
+    require(not release['draft'] and not release['prerelease'] and VERSION.fullmatch(release['tag_name']),
+            'Expected a published stable release')
+    sha=git('rev-parse',release['tag_name']+'^{commit}')
+    return dict(rid=release['id'],tag=release['tag_name'],sha=sha,assets=digests(release))
+
+
+def select(tag):
+    require(VERSION.fullmatch(tag),'Invalid tag')
+    current=api('releases/latest')
+    require(current['tag_name']==tag,'Preserve newer releases')
+    prior=next((r for r in releases() if not r['draft'] and not r['prerelease'] and
+                r['published_at']<current['published_at']),None)
+    return dict(bad=identity(current),prior=identity(prior) if prior else None)
+
+
+def fetch(record,name,folder):
+    require(name in record['assets'],'Missing verified asset '+name)
+    path=Path(folder)/name
+    path.parent.mkdir(exist_ok=True)
+    run('gh','release','download',record['tag'],'--repo',repo,'-p',name,'--dir',folder)
+    require(digest(path)==record['assets'][name],'Wrong published bytes')
+    return path
+
+
+def probe(p,record):
+    name=p['name']+'-x86_64.AppImage'
+    path=fetch(record,name,record['tag'])
+    path.chmod(0o755)
+    result=sp.run([str(path),'--once'],env=dict(os.environ,APPIMAGE_EXTRACT_AND_RUN='1'),
+                  capture_output=True,timeout=45)
+    return result.returncode
+
+
+def confirm(p,tag):
+    evidence=select(tag)
+    code=probe(p,evidence['bad'])
+    require(code in (-6,-11,134,139),'Crash not independently reproduced')
+    if evidence['prior']:
+        require(probe(p,evidence['prior'])==0,'No working baseline')
+    evidence['signal']=code
+    output(evidence=json.dumps(evidence,sort_keys=True))
+
+
+def verified():
+    a,b=os.environ['FIRST'],os.environ['SECOND']
+    require(a and a==b,'Inconsistent evidence')
+    data=json.loads(a)
+    require(data.pop('signal') in (-6,-11,134,139),'Unconfirmed failure')
+    require(data==select(data['bad']['tag']),'Live release changed')
+    return data
+
+
+def restore(p):
+    data=verified()
+    previous=data['prior']
+    if not previous:
+        Path('flatpak-repo').mkdir()
+        Path('flatpak-repo/index.html').write_text('Downloads suspended.')
+        output(sign='false')
+        return
+    for arch in p['architectures']:
+        fetch(previous,p['name']+'-'+arch+'.flatpak','dist')
+    output(sign='true')
+
+
+def withdraw(p):
+    data=verified()
+    bad=data['bad']
+    previous=data['prior']
+    if previous:
+        key=p['desktop']['key']
+        for name in ('summary','summary.sig',key):
+            run('curl','-fsSL','--retry','5',p['desktop']['url']+name,'-o',name)
+        run('sha256sum','-c','pages.sha256')
+        api(f"releases/{previous['rid']}",'PATCH',dict(make_latest='true'))
+        require(identity(api('releases/latest'))==previous,'Failed to restore Latest')
+        fetch(previous,p['name']+'-x86_64.AppImage.zsync','restored')
+    require(identity(api(f"releases/{bad['rid']}"))==bad,'Changed release')
+    api(f"releases/{bad['rid']}",'DELETE')
+    require(not any(r['id']==bad['rid'] for r in releases()),'Withdrawal incomplete')
+    require(api('git/ref/tags/'+bad['tag'])['object']['sha']==bad['sha'],'Stable tag changed')
+    print('::warning::Retired '+bad['tag']+'. Copies already downloaded may remain in use.')
+
+
+if __name__=='__main__':
+    p=read()
+    task=sys.argv[1]
+    if task=='cancel':
+        cancel(int(os.environ['RID']),os.environ['COMMIT'])
+    elif task=='probe':
+        confirm(p,os.environ['TAG'])
+    elif task=='restore':
+        restore(p)
+    elif task=='withdraw':
+        withdraw(p)

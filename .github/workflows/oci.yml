@@ -76,6 +76,7 @@ jobs:
     if: inputs.mode != 'dev'
     needs: [plan,image]
     strategy:
+      fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
@@ -98,13 +99,15 @@ jobs:
       - run: |
           test "$(jq -r .commit metadata.json)" = "$COMMIT"
           test "sha256:$(sha256sum image.tar | cut -d' ' -f1)" = "$(jq -r .archive metadata.json)"
-          mkdir report
+          mkdir report oci
+          python3 -c 'import tarfile; tarfile.open("image.tar").extractall("oci",filter="data")'
+          test "$(jq -er '.manifests | select(length == 1) | .[0].digest' oci/index.json)" = "$(jq -r .digest metadata.json)"
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_IGNOREFILE: /dev/null
         with:
           scan-type: image
-          input: image.tar
+          input: oci
           format: json
           list-all-pkgs: 'true'
           scanners: vuln

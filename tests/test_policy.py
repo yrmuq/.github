@@ -70,3 +70,13 @@ class Policy(unittest.TestCase):
             f.flush()
             with self.assertRaises(ValueError):
                 project.validate(p)
+
+    def test_withdrawal_requires_matching_evidence(self):
+        import recovery
+        with patch.dict(os.environ,FIRST='wrong',SECOND='different'):
+            with self.assertRaises(ValueError):
+                recovery.verified()
+        with patch.object(recovery,'api',return_value={'draft':False,'body':'{}'}) as api:
+            with self.assertRaises(ValueError):
+                recovery.cancel(10,'a'*40)
+            api.assert_called_once_with('releases/10')

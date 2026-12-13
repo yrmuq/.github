@@ -193,6 +193,8 @@ if __name__=='__main__':
         prepare(p)
     elif action=='stage':
         stage(p)
+    elif action=='deploying':
+        save(record(),deploying=True)
     elif action=='deployed':
         save(record(),deployed=True)
     elif action=='publish':

@@ -147,6 +147,7 @@ jobs:
           path: dist
           digest-mismatch: error
       - run: python3 shared-ci/ci/release.py stage
+      - run: python3 shared-ci/ci/release.py deploying
   pages:
     needs: [prepare, stage]
     permissions: {contents: read, pages: write, id-token: write}
