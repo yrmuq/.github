@@ -24,6 +24,9 @@ test('a report must cover the selected commit and include the Cargo package targ
         await assert.rejects(() => scanFindings(directory, 'b'.repeat(40)), /another commit/);
         await writeFile(path, '{"SchemaVersion":2,"Results":[]}');
         await assert.rejects(() => scanFindings(directory, sha), /did not cover/);
+        assert.deepEqual(await scanFindings(directory, sha, Date.now(), false, true), []);
+        await writeFile(path, '{"SchemaVersion":2}');
+        assert.deepEqual(await scanFindings(directory, sha, Date.now(), false, true), []);
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

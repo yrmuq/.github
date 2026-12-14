@@ -9,7 +9,13 @@ const order = (left, right) => {
     return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 };
 
-export async function scanFindings(directory, expected, now = Date.now(), cargo = process.env.CARGO !== 'false') {
+export async function scanFindings(
+    directory,
+    expected,
+    now = Date.now(),
+    cargo = process.env.CARGO !== 'false',
+    allowEmpty = process.env.ALLOW_EMPTY === 'true',
+) {
     const source = (await readFile(join(directory, 'source-sha'), 'utf8')).trim();
     const scanned = Date.parse((await readFile(join(directory, 'scanned-at'), 'utf8')).trim());
     if (!/^[a-f0-9]{40}$/.test(expected) || source !== expected ||
@@ -25,11 +31,11 @@ export async function scanFindings(directory, expected, now = Date.now(), cargo 
         throw new Error('The vulnerability report used stale or unverified data');
     }
     const raw = JSON.parse(await readFile(join(directory, 'trivy.json'), 'utf8'));
-    if (process.env.ALLOW_EMPTY === 'true' && raw.SchemaVersion === 2 && raw.Results === undefined) {
+    if (allowEmpty && raw.SchemaVersion === 2 && raw.Results === undefined) {
         raw.Results = [];
     }
     if (raw.SchemaVersion !== 2 || !Array.isArray(raw.Results) ||
-        (!cargo && !raw.Results.some(r => r.Packages?.length) && process.env.ALLOW_EMPTY !== 'true') ||
+        (!cargo && !raw.Results.some(r => r.Packages?.length) && !allowEmpty) ||
         cargo && !raw.Results.some(result => result.Type === 'cargo' &&
             /(?:^|\/)Cargo\.lock$/.test(result.Target) && result.Packages?.length)) {
         throw new Error('Trivy did not cover the requested project packages');
