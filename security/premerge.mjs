@@ -9,6 +9,8 @@ const merge = process.argv[2];
 if (!/^[0-9a-f]{40}$/.test(merge)) throw new Error('Expected the merge source SHA');
 const run = (program, ...args) => execFileSync(program, args, { encoding: 'utf8' }).trim();
 const dev = process.argv[3] === 'first' ? merge : run('git', 'rev-parse', `${merge}^2`);
+const lockfiles = /(?:^|\/)(?:Cargo\.lock|go\.sum|package-lock\.json|yarn\.lock|poetry\.lock|requirements\.txt)$/;
+const hasLockfiles = run('git', 'ls-tree', '-r', '--name-only', dev).split('\n').some(file => lockfiles.test(file));
 const listing = run('gh', 'api',
     `repos/${repository}/actions/workflows/trivy.yml/runs?event=workflow_dispatch&branch=dev&head_sha=${dev}&status=success`);
 const mergedAt = Date.parse(run('git', 'show', '-s', '--format=%cI', merge));
@@ -19,7 +21,8 @@ if (!scan) throw new Error(`Missing a successful pre-merge Trivy run on ${dev}`)
 const report = mkdtempSync(join(tmpdir(), 'ci-premerge-'));
 try {
     run('gh', 'run', 'download', String(scan.id), '--name', 'trivy-report', '--dir', report);
-    await scanFindings(report, dev, mergedAt);
+    const cargo = process.env.CARGO !== 'false';
+    await scanFindings(report, dev, mergedAt, cargo, !cargo && !hasLockfiles);
 } finally {
     rmSync(report, { recursive: true, force: true });
 }
