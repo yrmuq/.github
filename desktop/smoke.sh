@@ -8,10 +8,16 @@ package=$1
 case "$ID" in
     ubuntu)
         apt-get update -qq
-        apt-get install -y --no-install-recommends dbus-daemon weston xvfb xauth x11-utils             libgl1 libegl1 libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libfontconfig1             libwayland-client0 libx11-6 libxcb1 libxcursor1 libxi6 libxrandr2 libfreetype6 zlib1g fonts-dejavu-core
+        apt-get install -y --no-install-recommends dbus-daemon weston xvfb xauth x11-utils \
+            libgl1 libegl1 libopengl0 libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libvulkan1 libfontconfig1 \
+            libwayland-client0 libx11-6 libxcb1 libxcursor1 libxi6 libxrandr2 libfreetype6 zlib1g fonts-dejavu-core \
+            pipewire libjack-jackd2-0 libasound2t64 libusb-1.0-0
         ;;
     fedora)
-        dnf install -y dbus-daemon weston xorg-x11-server-Xvfb xorg-x11-xauth xwininfo             libglvnd-glx libglvnd-egl mesa-dri-drivers mesa-libEGL fontconfig             libwayland-client libX11 libxcb libXcursor libXi libXrandr freetype zlib-ng-compat dejavu-sans-fonts
+        dnf install -y dbus-daemon weston xorg-x11-server-Xvfb xorg-x11-xauth xwininfo \
+            libglvnd-opengl libglvnd-glx libglvnd-egl mesa-dri-drivers mesa-libEGL vulkan-loader fontconfig \
+            libwayland-client libX11 libxcb libXcursor libXi libXrandr freetype zlib-ng-compat dejavu-sans-fonts \
+            pipewire-libs pipewire-jack-audio-connection-kit-libs alsa-lib libusb1
         ;;
     *) exit 1 ;;
 esac
