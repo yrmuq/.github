@@ -49,7 +49,7 @@ for arch in $(field 'architectures[]'); do
     flatpak build-commit-from --timestamp=NOW --src-repo=unsigned --src-ref="$ref" --gpg-sign="$id" flatpak-repo "$ref"
     flatpak build-bundle --arch="$arch" --repo-url="$url" --gpg-keys="flatpak-repo/$key" flatpak-repo "signed/$bundle" "$app" stable
 done
-flatpak build-update-repo --gpg-sign="$id" flatpak-repo
+flatpak build-update-repo --generate-static-deltas --static-delta-jobs=2 --gpg-sign="$id" flatpak-repo
 cat > "signed/$name.flatpakref" <<REF
 [Flatpak Ref]
 Name=$app
