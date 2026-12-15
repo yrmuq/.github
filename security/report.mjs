@@ -96,6 +96,29 @@ export async function activeWaivers(directory, findings) {
 
 export async function releasedFix(finding) {
     if (!finding.fixed) return null;
+    if (finding.platform === 'npm') {
+        if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i.test(finding.package) ||
+            !versionPattern.test(finding.installed)) {
+            throw new Error(`The released fix for ${finding.id} needs verification against its upstream`);
+        }
+        const versions = finding.fixed.split(',').map(version => version.trim());
+        if (!versions.every(version => versionPattern.test(version))) {
+            throw new Error(`Unsupported fix version for ${finding.id}`);
+        }
+        const url = `https://registry.npmjs.org/${encodeURIComponent(finding.package)}`;
+        const response = await fetch(url, {
+            headers: { 'User-Agent': 'yrmuq CI vulnerability reporting' },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) throw new Error(`registry.npmjs.org returned ${response.status} for ${finding.package}`);
+        const published = (await response.json()).versions ?? {};
+        for (const version of versions.sort(order)) {
+            if (order(version, finding.installed) > 0 && Object.hasOwn(published, version)) {
+                return version;
+            }
+        }
+        return null;
+    }
     if (finding.platform !== 'cargo') return finding.fixed;
     if (
         !/^[a-zA-Z0-9_-]+$/.test(finding.package) ||

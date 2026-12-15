@@ -21,6 +21,8 @@ on:
         value: ${{ jobs.prepare.outputs.rid }}
       profile:
         value: ${{ jobs.prepare.outputs.profile }}
+      ecosystem:
+        value: ${{ jobs.prepare.outputs.ecosystem }}
       cargo:
         value: ${{ jobs.prepare.outputs.cargo }}
       targets:
@@ -42,6 +44,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       rid: ${{ steps.plan.outputs.rid }}
       profile: ${{ steps.plan.outputs.profile }}
+      ecosystem: ${{ steps.plan.outputs.ecosystem }}
       cargo: ${{ steps.plan.outputs.cargo }}
       targets: ${{ steps.plan.outputs.targets }}
       architectures: ${{ steps.plan.outputs.architectures }}

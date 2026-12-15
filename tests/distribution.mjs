@@ -79,7 +79,7 @@ test('native Trivy matches the policy scope and keeps the original finding visib
         }
     });
 
-import { breakingOnly } from '../security/report.mjs';
+import { breakingOnly, releasedFix } from '../security/report.mjs';
 test('weekly deferrals require every fix to be known and breaking', () => {
     const item = {platform:'cargo', installed:'0.3.1', fixed:'0.4.0, 1.0.0'};
     assert.ok(breakingOnly(item));
@@ -87,4 +87,16 @@ test('weekly deferrals require every fix to be known and breaking', () => {
     assert.ok(!breakingOnly({...item, fixed:'unknown'}));
     assert.ok(!breakingOnly({...item, platform:'ubuntu'}));
     assert.ok(breakingOnly({...item, installed:'0.0.2', fixed:'0.0.3'}));
+});
+
+test('npm fixes must exist in the npm registry', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ versions: { '1.2.4': {} } }), { status: 200 });
+    try {
+        const finding = { id: 'CVE-1', platform: 'npm', package: '@scope/pkg', installed: '1.2.0', fixed: '1.2.3, 1.2.4' };
+        assert.equal(await releasedFix(finding), '1.2.4');
+        assert.equal(await releasedFix({ ...finding, fixed: '1.2.3' }), null);
+    } finally {
+        globalThis.fetch = original;
+    }
 });

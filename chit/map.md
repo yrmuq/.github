@@ -8,6 +8,7 @@
 - `security/` — source evidence, vulnerability coverage, release checks and weekly exceptions.
 - `tests/` — release, Renovate and Trivy regression cases.
 - `ci/release.py` — source eligibility, versions, reservations, staging, publication and recovery.
+- `ci/npm-publish.sh` — idempotent npm Trusted Publisher upload and integrity verification.
 - `ci/version.py` — independently reproduce the version-only tree before protected promotion.
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
