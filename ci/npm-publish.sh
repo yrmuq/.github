@@ -18,11 +18,11 @@ case "$status" in
   404) npm publish "$archive" --access public --provenance --tag latest ;;
   *) echo "Unexpected npm registry response: $status" >&2; exit 1 ;;
 esac
-for attempt in {1..10}; do
-  if [[ $(npm view "$name@latest" version) == "$VERSION" &&
-        $(npm view "$name@$VERSION" dist.integrity) == "$integrity" ]]; then
+for attempt in $(seq 1 24); do
+  if [[ $(npm view "$name@latest" version 2>/dev/null || true) == "$VERSION" &&
+        $(npm view "$name@$VERSION" dist.integrity 2>/dev/null || true) == "$integrity" ]]; then
     exit 0
   fi
-  sleep "$attempt"
+  sleep 10
 done
 exit 1
