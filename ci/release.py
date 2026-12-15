@@ -7,6 +7,9 @@ import subprocess as sp
 import sys
 import tomllib
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
 from project import ROOT, changed, git, output, read, require, run
 
@@ -14,6 +17,25 @@ VERSION = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
 source = os.getenv('GITHUB_SHA')
 mode = os.getenv('BUMP')
 event = os.getenv('GITHUB_EVENT_NAME')
+
+
+def npm_versions(p):
+    if p.get('profile') != 'library' or p.get('ecosystem') != 'npm':
+        return []
+    manifest = Path('package.json')
+    if not manifest.is_file():
+        return []
+    name = json.loads(manifest.read_text())['name']
+    url = 'https://registry.npmjs.org/' + urllib.parse.quote(name, safe='')
+    req = urllib.request.Request(url, headers={'User-Agent': 'yrmuq CI release allocation'})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return []
+        raise
+    return ['v' + ver for ver in data.get('versions', {})]
 
 
 def allocate(last, mode, occupied):
@@ -162,7 +184,7 @@ def prepare(p):
                 check_premerge(p, first=True)
             if mode=='patch' and last:
                 require(os.environ.get('FIXES_ONLY')=='true','Explicit fixes-only confirmation required')
-        tag=allocate(last,mode,tags+[r['tag_name'] for r in records])
+        tag=allocate(last,mode,tags+[r['tag_name'] for r in records]+npm_versions(p))
         update(p,tag[1:])
         commit=git('rev-parse','HEAD')
         ref=f'reserved/{mode}/{source}/{tag}'
@@ -172,7 +194,7 @@ def prepare(p):
         r=api('releases','POST',dict(draft=True,tag_name=tag,target_commitish=commit,name=tag,body=json.dumps(state)))
         save(state,id=r['id'])
     output(ready='true',first=str(not state['prior']).lower(),revision=state['revision'],commit=state['commit'],mode=mode,tag=state['tag'],
-           rid=state['id'],profile=p['profile'],cargo=str(p['ecosystem']=='cargo').lower(),
+           rid=state['id'],profile=p['profile'],ecosystem=p['ecosystem'],cargo=str(p['ecosystem']=='cargo').lower(),
            targets=json.dumps(p['formats']),architectures=json.dumps(p['architectures']))
 
 

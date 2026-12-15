@@ -158,3 +158,23 @@ class Release(unittest.TestCase):
             release.prepare(self.project)
         self.assertEqual(len(self.records),1)
         self.assertFalse(Path('outputs').exists())
+
+    def test_npm_library_avoids_published_versions_and_updates_manifests(self):
+        import io
+        Path('package.json').write_text(json.dumps(dict(name='@yrmuq/demo',version='1.0.0'),indent=2)+'\n')
+        Path('package-lock.json').write_text(json.dumps(dict(name='@yrmuq/demo',version='1.0.0',packages={'':{'version':'1.0.0'}}),indent=2)+'\n')
+        git('add','package.json','package-lock.json')
+        git('commit','-qm','Add npm manifests')
+        git('push','-q','origin','main')
+        head=git('rev-parse','HEAD')
+        npm_project=dict(versions=['VERSION','package.json','package-lock.json'],profile='library',ecosystem='npm',formats=['bundle'],architectures=['x86_64'])
+        payload=io.BytesIO(json.dumps(dict(versions={'1.0.0':{},'1.0.1':{},'1.0.2':{}})).encode())
+        payload.__enter__=lambda s:s
+        payload.__exit__=lambda s,*a:False
+        with patch.multiple(release,source=head,event='schedule'), patch.object(release,'weekly',return_value=True), patch('urllib.request.urlopen',return_value=payload):
+            release.prepare(npm_project)
+        state=release.draft_state(self.records[-1])
+        self.assertEqual(state['tag'],'v1.0.3')
+        self.assertEqual(json.loads(Path('package.json').read_text())['version'],'1.0.3')
+        self.assertEqual(json.loads(Path('package-lock.json').read_text())['packages']['']['version'],'1.0.3')
+        self.assertIn('ecosystem=npm',Path('outputs').read_text())

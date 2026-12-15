@@ -1,0 +1,47 @@
+name: Check project
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    outputs:
+      revision: ${{ steps.plan.outputs.revision }}
+      targets: ${{ steps.plan.outputs.targets }}
+      profile: ${{ steps.plan.outputs.profile }}
+      name: ${{ steps.plan.outputs.name }}
+      ecosystem: ${{ steps.plan.outputs.ecosystem }}
+      architectures: ${{ steps.plan.outputs.architectures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ 'main' }}
+          path: shared-ci
+          persist-credentials: false
+      - id: plan
+        run: python3 shared-ci/ci/project.py plan
+  packages:
+    needs: plan
+    if: needs.plan.outputs.targets != '[]' && needs.plan.outputs.profile != 'docker'
+    uses: ./.github/workflows/packages.yml
+    with:
+      source: ${{ github.sha }}
+      revision: ${{ needs.plan.outputs.revision }}
+      targets: ${{ needs.plan.outputs.targets }}
+      architectures: ${{ needs.plan.outputs.architectures }}
+      mode: check
+  containers:
+    needs: plan
+    if: needs.plan.outputs.profile == 'docker'
+    uses: ./.github/workflows/oci.yml
+    with:
+      source: ${{ github.sha }}
+      revision: ${{ needs.plan.outputs.revision }}
+      mode: check

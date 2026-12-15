@@ -42,7 +42,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "${{ inputs.source }}"
           python3 shared-ci/ci/project.py plan
           echo "APP_NAME=$(yq -r '.name' .github/project.yml)" >> "$GITHUB_ENV"
-          echo "X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)" >> "$GITHUB_ENV"
+          if [ "$(yq -r '.profile' .github/project.yml)" = desktop ]; then
+            echo "X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)" >> "$GITHUB_ENV"
+          fi
           cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
       - id: previous
         if: inputs.mode == 'dev' && matrix.format == 'appimage'
@@ -72,6 +74,14 @@ jobs:
             ~/.cache/flatpak
             .flatpak-builder
           key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}-${{ hashFiles('shared-ci/desktop/platform.env') }}
+      - name: Set up Node.js projects
+        id: node
+        if: steps.previous.outputs.reuse != 'true' && steps.project.outputs.ecosystem == 'npm'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
       - if: steps.previous.outputs.reuse != 'true' && steps.project.outputs.profile == 'desktop'
         run: sh shared-ci/desktop/setup.sh
       - if: steps.previous.outputs.reuse != 'true'
@@ -87,6 +97,14 @@ jobs:
         with:
           name: package-${{ matrix.arch }}-${{ matrix.format }}
           path: dist/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.project.outputs.profile == 'library' && steps.project.outputs.ecosystem == 'npm' && inputs.mode == 'stable'
+        with:
+          name: npm-package
+          path: npm-dist/*.tgz
           if-no-files-found: error
           retention-days: 7
           overwrite: true
