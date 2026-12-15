@@ -2,12 +2,10 @@ name: Release
 on:
   workflow_call:
     inputs:
-      signing_environment: {type: boolean, default: false}
       bump: {type: string, required: true}
       fixes_only: {type: boolean, default: false}
       key_file: {type: string}
     secrets:
-      FLATPAK_GPG_PRIVATE_KEY: {required: false}
       FLATPAK_GPG_KEY: {required: false}
       RELEASE_PUSH_TOKEN: {required: false}
 permissions:
@@ -33,7 +31,6 @@ jobs:
       architectures: ${{ needs.prepare.outputs.architectures }}
       mode: stable
   sign:
-    environment: ${{ inputs.signing_environment && 'flatpak-signing' || '' }}
     needs: [prepare, packages]
     if: needs.prepare.outputs.profile == 'desktop'
     runs-on: ubuntu-26.04
@@ -61,7 +58,7 @@ jobs:
           sh shared-ci/desktop/install.sh flatpak ostree gnupg
       - run: bash shared-ci/desktop/sign.sh
         env:
-          FLATPAK_GPG_KEY: ${{ inputs.signing_environment && secrets.FLATPAK_GPG_PRIVATE_KEY || secrets.FLATPAK_GPG_KEY }}
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
           FIRST_RELEASE: ${{ needs.prepare.outputs.first }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -73,10 +70,9 @@ jobs:
           name: metadata
           path: pages.sha256
           overwrite: true
-      - run: bash shared-ci/desktop/pages.sh stage
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: public-site
+          path: flatpak-repo
   upgrade:
     needs: [prepare, sign]
     strategy:
