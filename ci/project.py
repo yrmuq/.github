@@ -80,6 +80,10 @@ def validate(p):
             require(re.fullmatch('[a-zA-Z0-9._-]+', d[k]) and d[k] not in ('.','..'), k)
         require(re.fullmatch(r'https://[\w.-]+/[\w./-]*/', d['url'])
                 and re.fullmatch('[a-f0-9]{64}', d['key_sha256']), 'Invalid Pages settings')
+        if 'pages_path' in d:
+            suffix = d['pages_path']
+            require(re.fullmatch(r'[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*', suffix)
+                    and d['url'].endswith('/' + suffix + '/'), 'Invalid Pages subdirectory')
         require(not Path(d['config']).is_absolute() and '..' not in Path(d['config']).parts, 'Config path')
         require({'test','upgrade'} <= commands.keys(), 'Missing package tests')
     if p['profile'] not in ('desktop','docker'):

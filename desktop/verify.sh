@@ -19,7 +19,7 @@ if [ "$1" = deployed ]; then
     test "$(flatpak info --user --show-commit "$app")" = "$(cat commit-$(uname -m))"
     exit
 fi
-tar xf pages/artifact.tar -C flatpak-repo
+bash "$(dirname "$0")/pages.sh" extract
 (cd flatpak-repo && sha256sum -c "$GITHUB_WORKSPACE/pages.sha256")
 if [ "${FIRST_RELEASE:-false}" != true ]; then
     flatpak remote-add --user --gpg-import="flatpak-repo/$key" "$remote" "$url"

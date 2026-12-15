@@ -25,6 +25,16 @@ for arch in $(field 'architectures[]'); do
     flatpak build-import-bundle unsigned "dist/$bundle"
 done
 status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/prior.gpg" -w '%{http_code}' "$url$key")
+# Earlier sites only published the pinned key inside the root flatpakref.
+suffix=$(field 'desktop.pages_path // ""')
+if [[ "$status" == 404 && -n "$suffix" && "${FIRST_RELEASE:-false}" != true ]]; then
+    [[ "$url" == */"$suffix"/ ]]
+    curl -fsSL --retry 3 "${url%"$suffix"/}$name.flatpakref" -o "$RUNNER_TEMP/prior.ref"
+    grep -Fxq "Name=$app" "$RUNNER_TEMP/prior.ref"
+    grep -Fxq "Url=$url" "$RUNNER_TEMP/prior.ref"
+    sed -n 's/^GPGKey=//p' "$RUNNER_TEMP/prior.ref" | base64 -d > "$RUNNER_TEMP/prior.gpg"
+    status=200
+fi
 if [ "$status" = 200 ]; then
     cmp "flatpak-repo/$key" "$RUNNER_TEMP/prior.gpg"
     ostree --repo=flatpak-repo remote add --gpg-import="flatpak-repo/$key" previous "$url"

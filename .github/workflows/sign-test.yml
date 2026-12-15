@@ -2,7 +2,7 @@ name: Flatpak signing fixture
 on:
   push:
     branches: [dev]
-    paths: ['desktop/sign.sh', 'tests/sign.sh', '.github/workflows/sign-test.yml']
+    paths: ['desktop/sign.sh', 'desktop/pages.sh', 'tests/sign.sh', '.github/workflows/sign-test.yml']
 permissions: {contents: read}
 jobs:
   flatpak:
