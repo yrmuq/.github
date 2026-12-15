@@ -17,21 +17,48 @@ export LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1
 
 if [ "$session" = wayland ]; then
     unset DISPLAY WAYLAND_SOCKET
-    export XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-ci-test
+    export XDG_SESSION_TYPE=wayland
     export XDG_RUNTIME_DIR="$gui_test_dir/runtime"
     mkdir -m 700 "$XDG_RUNTIME_DIR"
-    weston --no-config --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
-        --log="$gui_test_dir/compositor.log" &
-    compositor_pid=$!
-    i=0
-    while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
-        i=$((i + 1))
-        if [ "$i" -ge 60 ] || ! kill -0 "$compositor_pid" 2>/dev/null; then
-            cat "$gui_test_dir/compositor.log" >&2
-            exit 1
-        fi
-        sleep 0.25
-    done
+    if command -v labwc >/dev/null 2>&1; then
+        mkdir -p "$gui_test_dir/labwc-cfg"
+        WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+            XDG_CONFIG_HOME="$gui_test_dir/labwc-cfg" \
+            labwc -d > "$gui_test_dir/compositor.log" 2>&1 &
+        compositor_pid=$!
+        i=0
+        WAYLAND_DISPLAY=
+        while [ -z "$WAYLAND_DISPLAY" ]; do
+            for sock in "$XDG_RUNTIME_DIR"/wayland-*; do
+                if [ -S "$sock" ]; then
+                    WAYLAND_DISPLAY=$(basename "$sock")
+                    break
+                fi
+            done
+            if [ -n "$WAYLAND_DISPLAY" ]; then break; fi
+            i=$((i + 1))
+            if [ "$i" -ge 60 ] || ! kill -0 "$compositor_pid" 2>/dev/null; then
+                cat "$gui_test_dir/compositor.log" >&2
+                exit 1
+            fi
+            sleep 0.25
+        done
+        export WAYLAND_DISPLAY
+    else
+        export WAYLAND_DISPLAY=wayland-ci-test
+        weston --no-config --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
+            --log="$gui_test_dir/compositor.log" &
+        compositor_pid=$!
+        i=0
+        while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+            i=$((i + 1))
+            if [ "$i" -ge 60 ] || ! kill -0 "$compositor_pid" 2>/dev/null; then
+                cat "$gui_test_dir/compositor.log" >&2
+                exit 1
+            fi
+            sleep 0.25
+        done
+    fi
     export WAYLAND_DEBUG=client
 else
     unset WAYLAND_DISPLAY WAYLAND_SOCKET
