@@ -62,10 +62,23 @@ def update(p, value):
         if f.name=='VERSION':
             text=value+'\n'
         elif f.name in ['Cargo.toml','Cargo.lock']:
-            key = re.escape(tomllib.loads(f.with_name('Cargo.toml').read_text())['package']['name'])
-            prefix = r'\[package\]\n(?:[^\[]*?\n)?' if f.suffix=='.toml' else r'\[\[package\]\]\nname = "'+key+r'"\n'
-            text,count=re.subn('('+prefix+r'version = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
-            require(count==1,'Version field missing or ambiguous: '+path)
+            manifest=tomllib.loads(f.with_name('Cargo.toml').read_text())
+            if 'package' in manifest:
+                key=re.escape(manifest['package']['name'])
+                prefix=r'\[package\]\n(?:[^\[]*?\n)?' if f.suffix=='.toml' else r'\[\[package\]\]\nname = "'+key+r'"\n'
+                text,count=re.subn('('+prefix+r'version = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
+                require(count==1,'Version field missing or ambiguous: '+path)
+            else:
+                members=manifest.get('workspace',{}).get('members',[])
+                require(members,'Version field missing or ambiguous: '+path)
+                if f.suffix=='.toml':
+                    text,count=re.subn(r'(\[workspace\.package\]\n(?:[^\[]*?\n)?version = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
+                    require(count==1,'Version field missing or ambiguous: '+path)
+                else:
+                    names=[tomllib.loads((f.parent/member/'Cargo.toml').read_text())['package']['name'] for member in members]
+                    for name in names:
+                        text,count=re.subn(r'(\[\[package\]\]\nname = "'+re.escape(name)+r'"\nversion = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
+                        require(count==1,'Version field missing or ambiguous: '+path)
         elif f.name in ('package.json','package-lock.json'):
             metadata=json.loads(text)
             metadata['version']=value

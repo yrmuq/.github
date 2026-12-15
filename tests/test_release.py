@@ -178,3 +178,28 @@ class Release(unittest.TestCase):
         self.assertEqual(json.loads(Path('package.json').read_text())['version'],'1.0.3')
         self.assertEqual(json.loads(Path('package-lock.json').read_text())['packages']['']['version'],'1.0.3')
         self.assertIn('ecosystem=npm',Path('outputs').read_text())
+
+    def test_cargo_workspace_updates_workspace_manifest_and_all_member_locks(self):
+        Path('crates/core').mkdir(parents=True)
+        Path('crates/gui').mkdir(parents=True)
+        Path('Cargo.toml').write_text('[workspace]\nmembers = ["crates/core", "crates/gui"]\n\n[workspace.package]\nversion = "1.0.0"\n')
+        Path('crates/core/Cargo.toml').write_text('[package]\nname = "demo-core"\nversion.workspace = true\n')
+        Path('crates/gui/Cargo.toml').write_text('[package]\nname = "demo"\nversion.workspace = true\n')
+        Path('Cargo.lock').write_text(
+            '[[package]]\nname = "demo"\nversion = "1.0.0"\n\n'
+            '[[package]]\nname = "demo-core"\nversion = "1.0.0"\n\n'
+            '[[package]]\nname = "other"\nversion = "1.1.1"\n'
+        )
+        git('add','Cargo.toml','Cargo.lock','crates')
+        git('commit','-qm','Convert to workspace')
+        git('push','-q','origin','main')
+        head=git('rev-parse','HEAD')
+        with patch.multiple(release,source=head,event='schedule'), patch.object(release,'weekly',return_value=True):
+            release.prepare(self.project)
+        state=release.draft_state(self.records[-1])
+        self.assertEqual(state['tag'],'v1.0.1')
+        self.assertIn('version = "1.0.1"',Path('Cargo.toml').read_text())
+        lock=Path('Cargo.lock').read_text()
+        self.assertIn('name = "demo"\nversion = "1.0.1"',lock)
+        self.assertIn('name = "demo-core"\nversion = "1.0.1"',lock)
+        self.assertIn('name = "other"\nversion = "1.1.1"',lock)
