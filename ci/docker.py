@@ -33,6 +33,8 @@ def build():
     args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
           '--cache-from','type=gha,scope='+scope,'--cache-to','type=gha,mode=max,scope='+scope,
           '--provenance=false','--output','type=oci,dest=image.tar']
+    if 'refresh_stage' in spec:
+        args+=['--no-cache-filter',spec['refresh_stage']]
     for k,v in labels.items():
         args+=['--label','org.opencontainers.image.'+k+'='+v]
     sp.run(args+['.'],check=True)

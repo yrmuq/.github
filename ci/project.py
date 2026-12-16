@@ -101,6 +101,10 @@ def validate(p):
             require(re.fullmatch('[a-z0-9-]+', variant), 'Invalid variant')
             stages = re.findall(r'(?im)^\s*FROM\s+([^\n]+)',local(path).read_text())
             require(stages and all(re.fullmatch(r'(?:--platform=\S+ )?ubuntu:26\.04@sha256:[0-9a-f]{64}(?: [aA][sS] [\w-]+)?', s) for s in stages), 'Pin every Docker stage')
+            if 'refresh_stage' in d:
+                stage = d['refresh_stage']
+                require(isinstance(stage, str) and re.fullmatch('[a-z][a-z0-9_-]*', stage) and
+                        any(s.lower().endswith(' as ' + stage) for s in stages), 'Unknown Docker refresh stage')
         require(d['variants'] and 'test' in commands, 'Missing Docker tests')
     else:
         require(all(re.fullmatch('[a-z0-9-]+', f) and f in commands for f in p['formats']), 'Missing builder')

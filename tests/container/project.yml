@@ -16,5 +16,6 @@ commands:
 docker:
   companion: {directory: tests, name: demo, format: bin}
   license: MIT
+  refresh_stage: packages
   variants:
     default: tests/container/Dockerfile

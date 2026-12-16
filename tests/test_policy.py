@@ -73,6 +73,10 @@ class Policy(unittest.TestCase):
             f.write('FROM ubuntu:26.04@sha256:'+'1'*64+'\n')
             f.flush()
             project.validate(p)
+            p['docker']['refresh_stage']='packages'
+            with self.assertRaisesRegex(ValueError, 'refresh stage'):
+                project.validate(p)
+            del p['docker']['refresh_stage']
             f.write('FROM ubuntu:latest\n')
             f.flush()
             with self.assertRaises(ValueError):
