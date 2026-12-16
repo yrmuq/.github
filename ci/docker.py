@@ -1,4 +1,5 @@
 """BuildKit OCI outputs remain immutable between checking and registry copy."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,8 @@ def build():
     arch=os.environ['ARCH']
     name=os.environ['VARIANT']
     scope=f'{name}-{arch}-{mode}-{digest(Path(spec["variants"][name]))[7:23]}'
-    labels={'version':version,'revision':commit,'source':'https://github.com/'+repo,'licenses':spec['license']}
+    created=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    labels={'created':created,'version':version,'revision':commit,'source':'https://github.com/'+repo,'licenses':spec['license']}
     args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
           '--cache-from','type=gha,scope='+scope,'--cache-to','type=gha,mode=max,scope='+scope,
           '--provenance=false','--output','type=oci,dest=image.tar']

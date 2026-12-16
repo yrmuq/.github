@@ -9,7 +9,10 @@ inputs: [tests/container/Dockerfile]
 commands:
   companion: printf client > client.bin
   check: test -s tests/container/Dockerfile
-  test: test "$(docker run --network=none --rm "$IMAGE")" = ready
+  test: |
+    created=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.created" }}' "$IMAGE")
+    test "$(date -u -d "$created" +%FT%TZ)" = "$created"
+    test "$(docker run --network=none --rm "$IMAGE")" = ready
 docker:
   companion: {directory: tests, name: demo, format: bin}
   license: MIT
