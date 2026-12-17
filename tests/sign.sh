@@ -28,21 +28,36 @@ runtime=org.freedesktop.Platform/x86_64/26.08
 sdk=org.freedesktop.Sdk/x86_64/26.08
 command=fixture
 META
-for version in 1 2; do
+for version in 1 2 3; do
+    if [ "$version" = 3 ]; then
+        export GITHUB_REPOSITORY=example/fixture
+        curl() { cp previous.flatpakref "${!#}"; }
+        export -f curl
+        echo 1.0.1 > VERSION
+        gpg --batch --passphrase '' --quick-generate-key rotated@example.invalid rsa2048 sign 0
+        key=$(gpg --export rotated@example.invalid | sha256sum | cut -d' ' -f1)
+        sed -i "s/key_sha256: .*/key_sha256: $key/" .github/project.yml
+        printf '  key_transition: {from: v1.0.0, to: v1.0.1, ref_sha256: %s}\n' \
+            "$(sha256sum previous.flatpakref | cut -d' ' -f1)" >> .github/project.yml
+        identity=rotated@example.invalid
+    else
+        identity=fixture@example.invalid
+    fi
     echo "$version" > app/files/bin/fixture
     chmod +x app/files/bin/fixture
     flatpak build-export repo app stable
     flatpak build-bundle repo dist/Fixture-x86_64.flatpak org.example.Fixture stable
-    FIRST_RELEASE=true FLATPAK_GPG_KEY="$(gpg --armor --export-secret-keys)" bash "$root/desktop/sign.sh"
+    FIRST_RELEASE=true FLATPAK_GPG_KEY="$(gpg --armor --export-secret-keys "$identity")" bash "$root/desktop/sign.sh"
     (cd flatpak-repo && sha256sum -c "$work/pages.sha256")
     ostree --repo="readback-$version" init --mode=archive
     flatpak build-import-bundle "readback-$version" signed/Fixture-x86_64.flatpak
     ref=app/org.example.Fixture/x86_64/stable
     test "$(ostree --repo=readback-$version rev-parse "$ref")" = "$(ostree --repo=flatpak-repo rev-parse "$ref")"
-    if [ "$version" = 2 ]; then
+    if [ "$version" -gt 1 ]; then
         test "$(ostree --repo=flatpak-repo rev-parse "$ref^")" = "$prior"
     fi
     prior=$(ostree --repo=flatpak-repo rev-parse "$ref")
+    cp signed/Fixture.flatpakref previous.flatpakref
     cp -a flatpak-repo/. public/
     rm -rf flatpak-repo unsigned signed
     rm dist/*.flatpak

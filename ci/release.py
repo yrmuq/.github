@@ -158,6 +158,13 @@ def check_premerge(p, first=False):
     run(*args, env=dict(os.environ, CARGO=str(p['ecosystem']=='cargo').lower()))
 
 
+def owner_patch(p, last, tag):
+    change = p.get('desktop', {}).get('key_transition', {})
+    return (event == 'workflow_dispatch' and change.get('owner_patch') is True
+            and change.get('from') == last and change.get('to') == tag
+            and os.getenv('GITHUB_ACTOR') == repo.split('/')[0])
+
+
 def prepare(p):
     global mode
     if event=='schedule':
@@ -195,9 +202,10 @@ def prepare(p):
             else:
                 require(git('rev-parse','origin/dev')==source,'Unexpected first release')
                 check_premerge(p, first=True)
-            if mode=='patch' and last:
-                require(os.environ.get('FIXES_ONLY')=='true','Explicit fixes-only confirmation required')
         tag=allocate(last,mode,tags+[r['tag_name'] for r in records]+npm_versions(p))
+        if mode=='patch' and last and os.environ.get('FIXES_ONLY')!='true':
+            require(owner_patch(p,last,tag),'Explicit fixes-only confirmation required')
+            print(f'::notice::Owner-approved signing key transition {last} to {tag}')
         update(p,tag[1:])
         commit=git('rev-parse','HEAD')
         ref=f'reserved/{mode}/{source}/{tag}'

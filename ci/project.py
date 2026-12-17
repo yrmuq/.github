@@ -80,6 +80,12 @@ def validate(p):
             require(re.fullmatch('[a-zA-Z0-9._-]+', d[k]) and d[k] not in ('.','..'), k)
         require(re.fullmatch(r'https://[\w.-]+/[\w./-]*/', d['url'])
                 and re.fullmatch('[a-f0-9]{64}', d['key_sha256']), 'Invalid Pages settings')
+        if 'key_transition' in d:
+            change = d['key_transition']
+            require(all(re.fullmatch(r'v\d+\.\d+\.\d+', change[k]) for k in ('from','to'))
+                    and change['from'] != change['to'] and 'VERSION' in p['versions']
+                    and re.fullmatch('[a-f0-9]{64}', change['ref_sha256'])
+                    and type(change.get('owner_patch',False)) is bool, 'Invalid Flatpak key transition')
         require(not Path(d['config']).is_absolute() and '..' not in Path(d['config']).parts, 'Config path')
         require({'test','upgrade'} <= commands.keys(), 'Missing package tests')
     if p['profile'] not in ('desktop','docker'):

@@ -81,6 +81,16 @@ class Release(unittest.TestCase):
         state=release.draft_state(self.records[-1])
         self.assertEqual((state['source'],state['mode'],state['tag']),(head,'patch','v1.0.1'))
 
+    def test_owner_patch_only_for_exact_key_transition(self):
+        self.project['desktop'] = dict(key_transition={'from':'v1.0.0','to':'v1.0.1','owner_patch':True})
+        with patch.dict(os.environ,GITHUB_ACTOR='test'), patch.object(release,'event','workflow_dispatch'):
+            self.assertTrue(release.owner_patch(self.project,'v1.0.0','v1.0.1'))
+            self.assertFalse(release.owner_patch(self.project,'v1.0.0','v1.0.2'))
+            self.assertFalse(release.owner_patch(self.project,'v0.9.9','v1.0.1'))
+            with patch.dict(os.environ,GITHUB_ACTOR='other'):
+                self.assertFalse(release.owner_patch(self.project,'v1.0.0','v1.0.1'))
+        self.assertFalse(release.owner_patch(self.project,'v1.0.0','v1.0.1'))
+
     def test_manual_patch_skips_maintenance_only_diff(self):
         git('tag','v1.0.1')
         self.records[0]['tag_name']='v1.0.1'

@@ -22,12 +22,13 @@ fi
 tar xf pages/artifact.tar -C flatpak-repo
 (cd flatpak-repo && sha256sum -c "$GITHUB_WORKSPACE/pages.sha256")
 if [ "${FIRST_RELEASE:-false}" != true ]; then
-    flatpak remote-add --user --gpg-import="flatpak-repo/$key" "$remote" "$url"
+    source "$(dirname "$0")/previous.sh"
+    flatpak remote-add --user --gpg-import="$prior_key" "$remote" "$prior_url"
     flatpak install --user --noninteractive "$remote" "$app//stable"
     mkdir -p "$(dirname "$setting")"
     printf '{"language":"ru"}\n' > "$RUNNER_TEMP/settings"
     cp "$RUNNER_TEMP/settings" "$setting"
-    flatpak remote-modify --user --url="file://$PWD/flatpak-repo" "$remote"
+    flatpak remote-modify --user --gpg-import="flatpak-repo/$key" --url="file://$PWD/flatpak-repo" "$remote"
     flatpak update --user --noninteractive "$app"
     cmp "$RUNNER_TEMP/settings" "$setting"
 else

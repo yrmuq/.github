@@ -24,10 +24,17 @@ for arch in $(field 'architectures[]'); do
     bundle="$name-$arch.flatpak"
     flatpak build-import-bundle unsigned "dist/$bundle"
 done
-status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/prior.gpg" -w '%{http_code}' "$url$key")
+source "$(dirname "$0")/previous.sh"
+if [ "$prior_key" != "flatpak-repo/$key" ]; then
+    status=200
+else
+    status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/prior.gpg" -w '%{http_code}' "$url$key")
+    if [ "$status" = 200 ]; then
+        cmp "flatpak-repo/$key" "$RUNNER_TEMP/prior.gpg"
+    fi
+fi
 if [ "$status" = 200 ]; then
-    cmp "flatpak-repo/$key" "$RUNNER_TEMP/prior.gpg"
-    ostree --repo=flatpak-repo remote add --gpg-import="flatpak-repo/$key" previous "$url"
+    ostree --repo=flatpak-repo remote add --gpg-import="$prior_key" --set=gpg-verify-summary=true previous "$prior_url"
     pull_ok=false
     for wait_sec in 10 20 40 60; do
         if ostree --repo=flatpak-repo pull --mirror --localcache-repo=unsigned \
