@@ -24,6 +24,16 @@ class Policy(unittest.TestCase):
                 if 'uses: ' in line and 'uses: ./' not in line and 'uses: yrmuq/.github/' not in line:
                     self.assertRegex(line, '@[0-9a-f]{40} # v', f.name)
 
+    def test_oci_build_cancellation(self):
+        workflow = project.yaml('.github/workflows/oci.yml')
+        self.assertNotIn('concurrency', workflow)
+        group = workflow['jobs']['image']['concurrency']
+        self.assertEqual(group['cancel-in-progress'], "${{ inputs.mode == 'dev' }}")
+        for key in ('github.ref', 'github.run_id', 'matrix.variant', 'matrix.arch'):
+            self.assertIn(key, group['group'])
+        upload = project.yaml('.github/workflows/docker-upload.yml')['jobs']['publish']
+        self.assertFalse(upload['concurrency'].get('cancel-in-progress', False))
+
     def test_draft_retained(self):
         release = dict(id=11,tag_name='dev',draft=True,target_commitish='a'*40,body='{}',assets=[])
         with patch.object(assets,'releases',return_value=[release]), patch.object(assets,'api',return_value=release) as api:

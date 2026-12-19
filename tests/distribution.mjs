@@ -100,3 +100,28 @@ test('npm fixes must exist in the npm registry', async () => {
         globalThis.fetch = original;
     }
 });
+
+test('a fixable HIGH in an OCI image blocks pre-merge and release but stays visible in reports', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ci-image-'));
+    const sha = 'a'.repeat(40);
+    try {
+        await writeFile(join(directory, 'source-sha'), sha);
+        await writeFile(join(directory, 'scanned-at'), new Date().toISOString());
+        await writeFile(join(directory, 'database.json'), JSON.stringify({
+            UpdatedAt: new Date(Date.now() - 60000).toISOString(),
+            NextUpdate: new Date(Date.now() + 3600000).toISOString(),
+        }));
+        await writeFile(join(directory, 'policy.json'), '[]');
+        await writeFile(join(directory, 'trivy.json'), JSON.stringify({
+            SchemaVersion: 2, Results: [{ Type: 'gobinary', Target: 'usr/bin/example', Packages: [{}],
+                Vulnerabilities: [{ VulnerabilityID: 'TEST-1', PkgName: 'stdlib', Severity: 'HIGH',
+                    InstalledVersion: 'v1.27.3', FixedVersion: '1.27.5' }] }],
+        }));
+        const run = mode => execFileSync(process.execPath, ['security/report.mjs', mode, directory, sha],
+            { encoding: 'utf8', env: { ...process.env, CARGO: 'false', GITHUB_STEP_SUMMARY: '' }, stdio: 'pipe' });
+        assert.match(run('report'), /HIGH TEST-1/);
+        assert.throws(() => run('release'), /HIGH\/CRITICAL vulnerabilities with released fixes/);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
