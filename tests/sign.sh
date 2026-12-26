@@ -17,6 +17,7 @@ name: Fixture
 architectures: [x86_64]
 desktop:
   remote: fixture
+  config: fixture/config.json
   key: fixture.gpg
   key_sha256: $key
   url: http://127.0.0.1:18934/
@@ -57,8 +58,24 @@ for version in 1 2 3; do
         test "$(ostree --repo=flatpak-repo rev-parse "$ref^")" = "$prior"
     fi
     prior=$(ostree --repo=flatpak-repo rev-parse "$ref")
+    if [ "$version" = 2 ]; then cp signed/Fixture-x86_64.flatpak fallback.flatpak; fi
     cp signed/Fixture.flatpakref previous.flatpakref
     cp -a flatpak-repo/. public/
     rm -rf flatpak-repo unsigned signed
     rm dist/*.flatpak
 done
+
+# Restore the previous payload under the current key without rewinding history.
+unset -f curl
+echo 1.0.2 > VERSION
+cp fallback.flatpak dist/Fixture-x86_64.flatpak
+FLATPAK_GPG_KEY="$(gpg --armor --export-secret-keys "$identity")" bash "$root/desktop/sign.sh"
+test "$(ostree --repo=flatpak-repo rev-parse "$ref^")" = "$prior"
+test "$(ostree --repo=flatpak-repo cat "$ref" /files/bin/fixture)" = 2
+cp signed/* dist/
+export GITHUB_WORKSPACE="$work"
+export HOME="$work/home"
+mkdir "$HOME"
+FLATPAK_USER_DIR="$work/update" bash "$root/desktop/verify.sh" restore
+cp -a flatpak-repo/. public/
+FLATPAK_USER_DIR="$work/fresh" bash "$root/desktop/verify.sh" deployed
