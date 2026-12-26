@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess as sp
 import sys
+import re
 from project import git, read, require, run, output
 
 repo = os.getenv('GITHUB_REPOSITORY')
@@ -30,6 +31,15 @@ def digest(path):
 
 def digests(release):
     return {a['name']:a['digest'] for a in release['assets'] if a['state'] == 'uploaded'}
+
+
+def dev_names(p, version):
+    require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*', version), 'Invalid development version')
+    result = []
+    for name in p['assets']:
+        suffix = '.tar.gz' if name.endswith('.tar.gz') else Path(name).suffix
+        result.append(f'{name.removesuffix(suffix)}-{version}{suffix}')
+    return result
 
 
 def files(p, stable=False):
@@ -99,12 +109,18 @@ def dev(p, mode):
             require(digest(dist/name)==item['digest'], 'Downloaded draft mismatch')
             output(reuse='true')
         return
+    version = os.getenv('DEV_VERSION')
+    if version:
+        p = dict(p, assets=dev_names(p, version))
     expected = files(p)
     if api('git/ref/heads/dev')['object']['sha'] != sha:
         print('Superseded development build')
         return
-    body = json.dumps(dict(source=sha,shared=revision,assets=expected,run=os.environ['GITHUB_RUN_ID']))
-    data = dict(tag_name='dev',draft=True,prerelease=False,name=repo.split('/')[-1]+' dev',target_commitish=sha,body=body)
+    info = dict(source=sha,shared=revision,assets=expected,run=os.environ['GITHUB_RUN_ID'])
+    if version:
+        info['version'] = version
+    body = json.dumps(info)
+    data = dict(tag_name='dev',draft=True,prerelease=False,name=repo.split('/')[-1]+' '+(version or 'dev'),target_commitish=sha,body=body)
     new = api(f"releases/{draft['id']}",'PATCH',data) if draft else api('releases','POST',data)
     upload(new,expected)
 

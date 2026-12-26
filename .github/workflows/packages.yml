@@ -4,6 +4,7 @@ on:
     inputs:
       source: {type: string, required: true}
       revision: {type: string, required: true}
+      dev_version: {type: string, default: ''}
       mode: {type: string, required: true}
       targets: {type: string, required: true}
       architectures: {type: string, default: '["x86_64"]'}
@@ -22,6 +23,7 @@ jobs:
       group: package-${{ inputs.mode }}-${{ github.ref }}-${{ matrix.arch }}-${{ matrix.format }}
       cancel-in-progress: ${{ inputs.mode == 'check' }}
     env:
+      DEV_VERSION: ${{ inputs.dev_version }}
       ARCH: ${{ matrix.arch }}
       CHANNEL: ${{ inputs.mode == 'stable' && 'stable' || 'test' }}
       FORMAT: ${{ matrix.format }}
@@ -86,8 +88,10 @@ jobs:
         run: sh shared-ci/desktop/setup.sh
       - if: steps.previous.outputs.reuse != 'true'
         run: |
+          if [ -n "$DEV_VERSION" ]; then python3 shared-ci/ci/library.py inject; fi
           if [ "$FORMAT" != flatpak ]; then python3 shared-ci/ci/project.py run check; fi
           python3 shared-ci/ci/project.py run "$FORMAT"
+          if [ -n "$DEV_VERSION" ]; then python3 shared-ci/ci/library.py rename; fi
           case "$FORMAT" in
             appimage) sh shared-ci/desktop/inspect.sh "dist/$APP_NAME-$ARCH.AppImage" ;;
             flatpak)
