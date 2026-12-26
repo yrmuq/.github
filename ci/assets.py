@@ -23,6 +23,12 @@ def releases():
     return sum(json.loads(run('gh','api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100')), [])
 
 
+def draft_state():
+    drafts = [r for r in releases() if r['tag_name'] == 'dev']
+    require(len(drafts) <= 1 and all(r['draft'] for r in drafts), 'Ambiguous dev release')
+    return drafts[0] if drafts else None
+
+
 def digest(path):
     require(path.is_file() and not path.is_symlink() and path.stat().st_size, f'Invalid asset {path}')
     with path.open('rb') as f:

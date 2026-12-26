@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
 import library
+import release
 import project
 from project import git
 
@@ -38,19 +39,19 @@ class Library(unittest.TestCase):
 
     def test_counter(self):
         self.commit('node.ts')
-        with patch.object(library, 'releases', return_value=[]):
-            self.assertEqual(library.number(), '0.0.0-dev.1')
-        with patch.object(library, 'releases', return_value=[dict(draft=False, prerelease=False)]), \
-             patch.object(library, 'api', return_value={'tag_name':'v1.0.0'}) as latest:
-            self.assertEqual(library.number(), '1.0.0-dev.1')
+        with patch.object(release, 'releases', return_value=[]):
+            self.assertEqual(release.development_version(), '0.0.0-dev.1')
+        with patch.object(release, 'releases', return_value=[dict(draft=False, prerelease=False)]), \
+             patch.object(release, 'api', return_value={'tag_name':'v1.0.0'}) as latest:
+            self.assertEqual(release.development_version(), '1.0.0-dev.1')
             self.commit('README.md')
-            self.assertEqual(library.number(), '1.0.0-dev.1')
+            self.assertEqual(release.development_version(), '1.0.0-dev.1')
             self.commit('icon.svg')
-            self.assertEqual(library.number(), '1.0.0-dev.2')
+            self.assertEqual(release.development_version(), '1.0.0-dev.2')
             git('update-ref', 'refs/remotes/origin/main', 'HEAD')
             latest.return_value = {'tag_name':'v1.0.1'}
             self.commit('test.ts')
-            self.assertEqual(library.number(), '1.0.1-dev.1')
+            self.assertEqual(release.development_version(), '1.0.1-dev.1')
 
     def test_bundle(self):
         head = git('rev-parse', 'HEAD')

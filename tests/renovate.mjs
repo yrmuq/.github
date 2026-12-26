@@ -17,3 +17,13 @@ for (const [currentVersion,updateType,isBreaking,expected] of [
   assert.equal(match.automerge, expected, currentVersion+' '+updateType);
   assert.equal(Boolean(match.groupName), expected);
 }
+for (const datasource of ['docker', 'github-runners']) {
+  const match = await applyPackageRules({packageRules, packageName:'ubuntu',depName:'ubuntu',
+    manager:datasource === 'docker' ? 'dockerfile' : 'github-actions', datasource,
+    currentVersion:'26.04', updateType:'digest',packageFile:'Dockerfile'});
+  const allowed = new RegExp(match.allowedVersions.slice(1,-1));
+  assert.ok(allowed.test('26.04'));
+  assert.equal(allowed.test('26.04-arm'), datasource === 'github-runners');
+  assert.ok(!allowed.test('26.10') && !allowed.test('latest'));
+  assert.equal(match.automerge,true);
+}

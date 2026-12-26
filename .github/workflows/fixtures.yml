@@ -2,7 +2,7 @@ name: Distribution fixtures
 on:
   push:
     branches: [dev]
-    paths: ['ci/companion.py', '.github/workflows/companion.yml', '.github/workflows/docker*.yml', 'tests/container/**', '.github/workflows/oci.yml', 'ci/docker.py', '.github/workflows/fixtures.yml']
+    paths: ['ci/companion.py', 'ci/docker_dev.py', '.github/workflows/companion.yml', '.github/workflows/docker*.yml', 'tests/container/**', '.github/workflows/oci.yml', 'ci/docker.py', '.github/workflows/fixtures.yml']
 permissions: {contents: read}
 jobs:
   docker:

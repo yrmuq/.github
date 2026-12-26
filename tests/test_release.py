@@ -48,8 +48,11 @@ class Release(unittest.TestCase):
     def api(self,path,method='GET',data=None):
         if path=='releases/latest':
             return self.records[0]
+        if path == 'git/commits/'+self.head:
+            return dict(tree=dict(sha=git('rev-parse',self.head+'^{tree}')))
         if path.startswith('commits/'):
             return [dict(merged_at='date',merge_commit_sha=self.head,user=dict(login='renovate[bot]'),
+                         head=dict(sha=self.head, repo=dict(full_name='test/demo')),
                          base=dict(ref='main',repo=dict(full_name='test/demo')))]
         if path=='releases' and method=='POST':
             self.records.append(dict(data,id=12))
@@ -162,6 +165,20 @@ class Release(unittest.TestCase):
                 with patch.dict(os.environ,**invalid), self.assertRaises(ValueError):
                     version.check()
             version.check()
+
+    def test_weekly_rejects_orphan_reservations(self):
+        git('tag','reserved/patch/'+self.head+'/v1.0.1')
+        release.prepare(self.project)
+        self.assertEqual(len(self.records),1)
+        self.assertFalse(Path('outputs').exists())
+
+    def test_weekly_rejects_unreviewed_merge_content(self):
+        def different_tree(path):
+            if path.startswith('git/commits/'):
+                return dict(tree=dict(sha='a'*40))
+            return self.api(path)
+        with patch.object(release,'api',side_effect=different_tree):
+            self.assertFalse(release.weekly('v1.0.0',self.head))
 
     def test_missing_proof_skips(self):
         with patch.object(release,'weekly',return_value=False):

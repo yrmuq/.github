@@ -139,10 +139,14 @@ def read():
 def plan(p):
     ref = git('-C', str(ROOT), 'rev-parse', 'HEAD')
     profile = p['profile']
-    if profile in ('desktop','android','library') or ('companion' in p.get('docker', {}) and os.getenv('MODE') != 'fixture'):
+    if profile in ('desktop','android','library') or (profile == 'docker' and os.getenv('MODE') != 'fixture'):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'Release schedule')
+        if profile == 'docker':
+            require(dev['branches'] == ['dev'], 'Wrong development branch')
+            scan = yaml('.github/workflows/trivy.yml')['on']
+            require(scan['schedule'] == [{'cron':'0 9 * * 5'}], 'Scan schedule')
     targets = p['formats']
     if os.getenv('MODE') == 'dev':
         if not changed('origin/main', 'HEAD') or not changed(git('merge-base','origin/main','HEAD'),'HEAD'):
@@ -155,6 +159,7 @@ def plan(p):
         fingerprint.update(hashlib.sha256(local(item).read_bytes()).digest())
     output(inputs=fingerprint.hexdigest(), profile=profile, revision=ref, targets=json.dumps(targets), name=p['name'],
            architectures=json.dumps(p['architectures']), ecosystem=p['ecosystem'])
+    return targets
 
 
 def run_commands(project, keys):

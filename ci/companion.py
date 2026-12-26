@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from assets import api, digest, digests, dist, releases, sha, upload
+from assets import api, digest, digests, dist, draft_state, sha, upload
 from project import ROOT, IGNORED, git, output, plan, read, require
 from registry import manifests
 
@@ -17,12 +17,6 @@ def filename(spec, version):
 def changes(paths, directory):
     inside = directory + '/'
     return any(not f.startswith(inside) for f in paths), any(f.startswith(inside) for f in paths)
-
-
-def draft_state():
-    drafts = [r for r in releases() if r['tag_name'] == 'dev']
-    require(len(drafts) <= 1 and all(r['draft'] for r in drafts), 'Ambiguous dev release')
-    return drafts[0] if drafts else None
 
 
 def reusable(draft, spec, revision):
@@ -55,13 +49,21 @@ def reusable(draft, spec, revision):
 
 
 def prepare(p, revision):
-    plan(p)
+    if not plan(p):
+        return
+    if 'companion' not in p['docker']:
+        from docker_dev import prepare_image
+        return prepare_image(p, revision)
+    output(version='dev')
     spec = p['docker']['companion']
     prev = reusable(draft_state(), spec, revision)
     output(image=str('image' not in prev).lower(), client=str('client' not in prev).lower())
 
 
 def publish(p, revision):
+    if 'companion' not in p['docker']:
+        from docker_dev import publish_image
+        return publish_image(p, revision)
     spec = p['docker']['companion']
     draft = draft_state()
     name = filename(spec,'dev')

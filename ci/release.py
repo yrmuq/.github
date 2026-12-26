@@ -11,12 +11,23 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
-from project import ROOT, changed, git, output, read, require, run
+from project import PROGRAM_PATHS, ROOT, changed, git, output, read, require, run
 
 VERSION = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
 source = os.getenv('GITHUB_SHA')
 mode = os.getenv('BUMP')
 event = os.getenv('GITHUB_EVENT_NAME')
+
+
+def development_version():
+    published = any(not r['draft'] and not r['prerelease'] for r in releases())
+    tag = api('releases/latest')['tag_name'] if published else 'v0.0.0'
+    require(VERSION.fullmatch(tag), 'Invalid stable version')
+    # Only count program commits on dev. Sync merges and maintenance reuse the number.
+    count = int(git('rev-list', '--count', '--first-parent', '--no-merges',
+                    'origin/main..HEAD', '--', *PROGRAM_PATHS))
+    require(count > 0, 'No development commits')
+    return f'{tag[1:]}-dev.{count}'
 
 
 def npm_versions(p):
@@ -96,6 +107,22 @@ def update(p, value):
     git('commit','-m','Version '+value)
 
 
+def settled(tags, published, last):
+    stable = [r for r in published if r['tag_name'] == last]
+    if len(stable) != 1 or last not in tags:
+        return False
+    target = stable[0].get('target_commitish', '')
+    if re.fullmatch('[a-f0-9]{40}', target) and git('rev-parse', last+'^{commit}') != target:
+        return False
+    for ref in tags:
+        if ref.startswith('reserved/'):
+            tag = ref.split('/')[-1]
+            if (not VERSION.fullmatch(tag) or tag not in tags or
+                    git('rev-parse', ref+'^{commit}') != git('rev-parse', tag+'^{commit}')):
+                return False
+    return True
+
+
 def weekly(base, head):
     history=git('rev-list','--first-parent',base+'..'+head).splitlines()
     for commit in history:
@@ -105,7 +132,10 @@ def weekly(base, head):
         matches=[pr for pr in prs if pr['merged_at'] and pr['merge_commit_sha']==commit
                  and pr['base']['ref']=='main' and pr['base']['repo']['full_name']==repo
                  and pr['user']['login']=='renovate[bot]']
-        if len(matches)!=1:
+        if (len(matches) != 1 or
+                matches[0]['head']['repo']['full_name'] != repo or
+                not re.fullmatch('[a-f0-9]{40}', matches[0]['head']['sha']) or
+                api('git/commits/'+matches[0]['head']['sha'])['tree']['sha'] != git('rev-parse',commit+'^{tree}')):
             print('::notice::Unconfirmed dependency or security change '+commit)
             return False
     return True
@@ -196,7 +226,9 @@ def prepare(p):
             if not changed(last,source):
                 return print('::notice::No program changes')
         if mode=='weekly':
-            if not last or not weekly(last,source):
+            if not last or not settled(tags, published, last):
+                return print('::notice::Missing stable release or unresolved version reservation')
+            if not weekly(last,source):
                 return print('::notice::Weekly patch ineligible')
         else:
             parents=git('show','-s','--format=%P',source).split()
