@@ -6,7 +6,7 @@
 - `desktop/` — Linux package checks, native sessions and pinned Flatpak signing key transitions.
 - `default.json` — shared Renovate policy.
 - `security/` — source evidence, vulnerability coverage, release checks and weekly exceptions.
-- `tests/` — desktop draft naming, reuse and Flatpak history, release, Renovate and Trivy regression cases.
+- `tests/` — Docker report coverage, shared Node.js versions, desktop draft naming and reuse, Flatpak history, release, Renovate and Trivy regression cases.
 - `ci/release.py` — shared development numbering, source eligibility, versions, reservations, staging, publication and recovery.
 - `ci/npm-publish.sh` — idempotent npm Trusted Publisher upload and integrity verification.
 - `ci/npm_recovery.py` — verifies the original release run, latest tag, assets and package identity before resuming only npm publication.
