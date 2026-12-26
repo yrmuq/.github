@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: ${{ fromJSON(inputs.architectures) }}
-        image: ["ubuntu:26.04", "fedora:45"]
+        image: [ubuntu, fedora]
         session: [wayland, x11]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +46,9 @@ jobs:
           SESSION: ${{ matrix.session }}
         run: |
           script=shared-ci/desktop/smoke.sh
+          image=$(yq -er '.services[strenv(SMOKE_IMAGE)].image' shared-ci/desktop/compose.yaml)
+          [[ "$image" =~ ^${SMOKE_IMAGE}:[0-9.]+@sha256:[0-9a-f]{64}$ ]]
           X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)
           export X11_TITLE
           docker run -e X11_TITLE --rm --mount "type=bind,src=$PWD,dst=/src,readonly" \
-            --workdir /src "$SMOKE_IMAGE" sh "$script" "$SESSION"
+            --workdir /src "$image" sh "$script" "$SESSION"

@@ -48,23 +48,31 @@ def dev_names(p, version):
     return result
 
 
+def desktop_asset(p, fmt, version=''):
+    require(fmt in ('appimage', 'flatpak'), 'Unknown desktop format')
+    if version:
+        require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*', version), 'Invalid desktop version')
+    base = p['name'] + ('-' + version if version else '')
+    return base + '-x86_64.' + ('AppImage' if fmt == 'appimage' else 'flatpak')
+
+
 def files(p, stable=False):
     if p['profile']=='android':
         require(stable, 'Use Android draft publishing')
         names=[p['name']+'-'+Path('VERSION').read_text().strip()+'.apk']
     elif p['profile'] != 'desktop':
         names = p['assets']
+    elif not stable:
+        version = os.getenv('DEV_VERSION', '')
+        names = [desktop_asset(p, 'appimage', version)]
+        if os.getenv('FLATPAK') == 'true':
+            names.append(desktop_asset(p, 'flatpak', version))
     else:
         names = []
-        for arch in p['architectures'] if stable else ['x86_64']:
+        for arch in p['architectures']:
             base = f"{p['name']}-{arch}."
-            names.append(base + 'AppImage')
-            if stable or os.getenv('FLATPAK') == 'true':
-                names.append(base + 'flatpak')
-            if stable:
-                names.append(base + 'AppImage.zsync')
-        if stable:
-            names.append(p['name']+'.flatpakref')
+            names.extend([base + 'AppImage', base + 'flatpak', base + 'AppImage.zsync'])
+        names.append(p['name']+'.flatpakref')
     require(names and all(Path(n).name == n and not n.startswith('-') for n in names), 'Asset names')
     return {n:digest(dist/n) for n in names}
 
@@ -86,28 +94,29 @@ def upload(release, expected):
     print(actual['html_url'])
 
 
-def reusable(p, release, revision):
+def reusable(p, release, revision, fmt='appimage', version=''):
     if not release or not release['draft'] or release['target_commitish'] != sha:
         return False
     try:
         info = json.loads(release['body'])
-        name = p['name']+'-x86_64.AppImage'
-        return (info['source'] == sha and info['shared'] == revision
-                and info['assets'][name] == digests(release)[name]
-                and info['run'] and api(f"actions/runs/{int(info['run'])}")['conclusion'] == 'success')
+        name = desktop_asset(p, fmt, version)
+        if (info['source'] != sha or info['shared'] != revision or info.get('version', '') != version
+                or info['assets'][name] != digests(release)[name]):
+            return False
+        previous = api(f"actions/runs/{int(info['run'])}")
+        return previous['head_sha'] == sha and previous['conclusion'] == 'success'
     except (ValueError, KeyError, TypeError):
         return False
 
 
 def dev(p, mode):
-    candidates = [r for r in releases() if r['tag_name']=='dev']
-    require(len(candidates) <= 1, 'Multiple development drafts')
-    draft = candidates[0] if candidates else None
-    require(not draft or draft['draft'], 'dev is already public')
+    draft = draft_state()
     revision = git('-C', str(Path(__file__).resolve().parents[1]),'rev-parse','HEAD')
+    version = os.getenv('DEV_VERSION', '')
     if mode == 'reuse':
-        if reusable(p, draft, revision):
-            name = p['name']+'-x86_64.AppImage'
+        fmt = os.environ.get('FORMAT', 'appimage')
+        if reusable(p, draft, revision, fmt, version):
+            name = desktop_asset(p, fmt, version)
             item = next(a for a in draft['assets'] if a['name']==name)
             dist.mkdir(exist_ok=True)
             with (dist/name).open('wb') as f:
@@ -115,8 +124,7 @@ def dev(p, mode):
             require(digest(dist/name)==item['digest'], 'Downloaded draft mismatch')
             output(reuse='true')
         return
-    version = os.getenv('DEV_VERSION')
-    if version:
+    if version and p['profile'] != 'desktop':
         p = dict(p, assets=dev_names(p, version))
     expected = files(p)
     if api('git/ref/heads/dev')['object']['sha'] != sha:

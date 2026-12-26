@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
 from project import PROGRAM_PATHS, ROOT, changed, git, output, read, require, run
 
@@ -66,12 +67,27 @@ def allocate(last, mode, occupied):
     return 'v%d.%d.%d' % v
 
 
+def update_metainfo(text, app_id, value):
+    root = ET.fromstring(text)
+    require(root.tag == 'component' and root.findtext('id') == app_id, 'Wrong Flatpak identity')
+    require(len(root.findall('releases')) == 1 and text.count('<releases>') == 1,
+            'Missing or ambiguous Flatpak release history')
+    prior = [item.get('version') for item in root.findall('releases/release')]
+    require(re.fullmatch(r'\d+\.\d+\.\d+(?:-dev\.[1-9]\d*)?', value), 'Invalid application version')
+    if prior and value == prior[0]:
+        return text
+    require(value not in prior, 'Duplicate Flatpak version')
+    return text.replace('<releases>', f'<releases>\n    <release version="{value}"/>', 1)
+
+
 def write_versions(p, value):
     for path in p['versions']:
         f=Path(path)
         text=f.read_text()
         if f.name=='VERSION':
             text=value+'\n'
+        elif f.name.endswith('.metainfo.xml') and p.get('profile') == 'desktop':
+            text = update_metainfo(text, p['id'], value)
         elif f.name in ['Cargo.toml','Cargo.lock']:
             manifest=tomllib.loads(f.with_name('Cargo.toml').read_text())
             if 'package' in manifest:
