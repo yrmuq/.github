@@ -113,6 +113,31 @@ class Release(unittest.TestCase):
                     self.assertEqual(command.call_args.kwargs['env']['CARGO'], cargo)
                     self.assertEqual(command.call_args.args[2:], (self.head,'first') if first else (self.head,))
 
+    def test_package_only_weekly_checks_and_retry(self):
+        self.project.update(profile='docker',formats=['docker'],versions=['VERSION'],architectures=['x86_64','aarch64'],
+                            docker=dict(variants={'default':'Dockerfile'},refresh_stage='packages'))
+        git('tag','v1.0.1',self.head)
+        self.records[0]['tag_name']='v1.0.1'
+        def reports(refresh):
+            return json.dumps([dict(tag='v1.0.1',commit=self.head,targets=dict(
+                default=dict(key='1'*64 if flag else '',refresh=flag))) for flag in [False,refresh]])
+        with patch.dict(os.environ,UBUNTU_REPORTS=reports(False)):
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),1)
+        with patch.dict(os.environ,UBUNTU_REPORTS=reports(True)):
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),2)
+        state=release.draft_state(self.records[-1])
+        self.assertEqual(state['tag'],'v1.0.2')
+        self.assertTrue(state['ubuntu_plan']['default/arm64']['refresh'])
+        git('fetch','-q','--tags','origin')
+        with patch.dict(os.environ,UBUNTU_REPORTS=reports(False)):
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),2)
+        plans=[line for line in Path('outputs').read_text().splitlines() if line.startswith('ubuntu_plan=')]
+        self.assertEqual(len(plans),2)
+        self.assertEqual(plans[0],plans[1])
+
     def test_exact_weekly_reservation(self):
         release.prepare(self.project)
         state=release.draft_state(self.records[-1])

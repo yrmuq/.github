@@ -1,0 +1,34 @@
+name: Check published Ubuntu packages
+on:
+  workflow_call:
+    inputs:
+      arch: {type: string, required: true}
+      check_updates: {type: boolean, default: true}
+    outputs:
+      report:
+        value: ${{ jobs.packages.outputs.report }}
+permissions: {contents: read}
+jobs:
+  packages:
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    outputs:
+      report: ${{ steps.inspect.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh skopeo
+      - id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ inputs.arch }}
+          CHECK_UPDATES: ${{ inputs.check_updates }}
+        run: python3 shared-ci/ci/ubuntu.py

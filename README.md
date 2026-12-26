@@ -40,6 +40,19 @@ Call [shared workflows](.github/workflows) at `yrmuq/.github/.github/workflows/<
 
 Retry failed jobs in the original run to keep the reservation. On a confirmed shared regression, pause affected deployments, restore the last verified revision in a new protected commit, validate callers, then retry affected jobs.
 
+### Friday Ubuntu updates
+
+Set `ubuntu_updates: true` under `with` in the job calling [docker-release.yml](.github/workflows/docker-release.yml). Existing callers can leave this input unset. Configure one option in the `docker` section of `.github/project.yml`.
+
+| Option | Requirement |
+| --- | --- |
+| `refresh_stage: packages` | Name the stage that upgrades installed packages in every Dockerfile. Existing unconditional refresh behaviour outside the release plan is preserved. |
+| `refresh_input: dependencies/os-refresh.txt` | Declare this dedicated file in `inputs` and bind it read-only to the package upgrade step of every variant. The build reuses the last published cache key until packages change. |
+
+Use `apt-get update` and `apt-get upgrade -y --no-install-recommends` in the runtime image. Keep APT and its Ubuntu sources available. Use a separate stage for expensive independent work.
+
+On Fridays, [the read-only check](.github/workflows/ubuntu.yml) simulates upgrades on each published Linux image by digest. An installable upgrade can trigger a patch on its own. Only affected targets request a cache refresh. All targets still pass startup and security checks. A failed check stops the release. Manual releases retain existing cache keys and require the usual program changes.
+
 ### Docker development builds
 
 For a standalone Docker project, use [docker-dev.yml](.github/workflows/docker-dev.yml) in the caller's `.github/workflows/dev.yml`. Keep the existing `dev` push filters and manual trigger. Replace the old `docker.yml` job and remove its `with` block. Allow the following permissions at the caller level so the shared jobs can read previous runs, update the draft and publish the images.

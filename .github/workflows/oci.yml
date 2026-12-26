@@ -7,6 +7,7 @@ on:
       revision: {type: string, required: true}
       version: {type: string, default: dev}
       weekly: {type: boolean, default: false}
+      ubuntu_plan: {type: string, default: ''}
     outputs:
       matrix:
         value: ${{ jobs.plan.outputs.matrix }}
@@ -81,6 +82,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           VARIANT: ${{ matrix.variant }}
+          UBUNTU_PLAN: ${{ inputs.ubuntu_plan }}
         run: |
           test "$(git rev-parse HEAD)" = "$COMMIT"
           sh shared-ci/desktop/install.sh skopeo

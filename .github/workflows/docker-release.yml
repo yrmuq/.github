@@ -4,6 +4,7 @@ on:
     inputs:
       bump: {type: string, required: true}
       companion: {type: boolean, default: false}
+      ubuntu_updates: {type: boolean, default: false}
       fixes_only: {type: boolean, default: false}
     secrets:
       ANDROID_KEYSTORE_BASE64: {required: false}
@@ -17,15 +18,32 @@ concurrency:
   group: stable-release
   queue: max
 jobs:
+  amd64:
+    if: inputs.ubuntu_updates
+    uses: ./.github/workflows/ubuntu.yml
+    with:
+      arch: amd64
+      check_updates: ${{ github.event_name == 'schedule' }}
+  arm64:
+    if: inputs.ubuntu_updates
+    uses: ./.github/workflows/ubuntu.yml
+    with:
+      arch: arm64
+      check_updates: ${{ github.event_name == 'schedule' }}
   prepare:
+    needs: [amd64, arm64]
+    if: >-
+      !cancelled() && (!inputs.ubuntu_updates ||
+      (needs.amd64.result == 'success' && needs.arm64.result == 'success'))
     uses: ./.github/workflows/reserve.yml
     permissions: {contents: write, actions: read, pull-requests: read}
     with:
       bump: ${{ inputs.bump }}
       fixes_only: ${{ inputs.fixes_only }}
+      ubuntu_reports: ${{ inputs.ubuntu_updates && format('[{0},{1}]', needs.amd64.outputs.report, needs.arm64.outputs.report) || '' }}
   client:
     needs: prepare
-    if: inputs.companion && needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'
+    if: "!cancelled() && needs.prepare.result == 'success' && inputs.companion && needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'"
     uses: ./.github/workflows/companion.yml
     with:
       source: ${{ needs.prepare.outputs.commit }}
@@ -39,10 +57,11 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   images:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'
+    if: "!cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'docker'"
     uses: ./.github/workflows/oci.yml
     with:
       mode: stable
+      ubuntu_plan: ${{ needs.prepare.outputs.ubuntu_plan }}
       source: ${{ needs.prepare.outputs.commit }}
       revision: ${{ needs.prepare.outputs.revision }}
       version: ${{ needs.prepare.outputs.tag }}

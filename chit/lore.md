@@ -9,6 +9,9 @@
 - Reuse each companion package only for an identical source and version because the client and image embed the same build number.
 - Confirm that published channels are clear before freeing a reservation. Images and npm packages may be visible before the GitHub release.
 
+- Preserve each Ubuntu refresh decision in the reservation so a retry uses the original package plan even after a mirror changes.
+- Inherit the published package cache key on later builds to avoid selecting a layer from before the refresh.
+
 ## Compatibility Workarounds
 
 - Rebuild AppStream from the verified stable apps. Unchanged catalog commits can retain an obsolete signature after a key rotation. Keep this until Flatpak refreshes signatures for unchanged catalog data.

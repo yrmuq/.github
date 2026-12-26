@@ -4,7 +4,10 @@ on:
     inputs:
       bump: {type: string, required: true}
       fixes_only: {type: boolean, default: false}
+      ubuntu_reports: {type: string, default: ''}
     outputs:
+      ubuntu_plan:
+        value: ${{ jobs.prepare.outputs.ubuntu_plan }}
       ready:
         value: ${{ jobs.prepare.outputs.ready }}
       first:
@@ -36,6 +39,7 @@ jobs:
     runs-on: ubuntu-26.04
     permissions: {contents: write, actions: read, pull-requests: read}
     outputs:
+      ubuntu_plan: ${{ steps.plan.outputs.ubuntu_plan }}
       ready: ${{ steps.plan.outputs.ready }}
       first: ${{ steps.plan.outputs.first }}
       revision: ${{ steps.plan.outputs.revision }}
@@ -68,6 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
+          UBUNTU_REPORTS: ${{ inputs.ubuntu_reports }}
           FIXES_ONLY: ${{ inputs.fixes_only }}
         run: |
           git config user.name 'github-actions[bot]'

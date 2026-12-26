@@ -246,9 +246,16 @@ def prepare(p):
         require(git('rev-parse','origin/main')==source,'CI-PUBLISH-018: Source changed')
         published=[r for r in records if not r['draft'] and not r['prerelease']]
         last=api('releases/latest')['tag_name'] if published else None
+        ubuntu_plan = {}
         if last:
             git('merge-base','--is-ancestor',last,source)
-            if not changed(last,source):
+            reports = os.getenv('UBUNTU_REPORTS')
+            if reports and p['profile']=='docker':
+                from ubuntu import verified_plan
+                amd64, arm64 = json.loads(reports)
+                ubuntu_plan = verified_plan(p, dict(amd64=amd64,arm64=arm64), last,
+                                            git('rev-parse',last+'^{commit}'), mode=='weekly')
+            if not changed(last,source) and not any(item['refresh'] for item in ubuntu_plan.values()):
                 return print('::notice::No program changes')
         if mode=='weekly':
             if not last or not settled(tags, published, last):
@@ -272,10 +279,13 @@ def prepare(p):
         ref=f'reserved/{mode}/{source}/{tag}'
         state=dict(schema=1,source=source,mode=mode,tag=tag,commit=commit,ref=ref,prior=last,
                    revision=git('-C',str(ROOT),'rev-parse','HEAD'),run=os.environ['GITHUB_RUN_ID'])
+        if ubuntu_plan:
+            state['ubuntu_plan'] = ubuntu_plan
         git('push','origin',f'{commit}:refs/tags/{ref}')
         r=api('releases','POST',dict(draft=True,tag_name=tag,target_commitish=commit,name=tag,body=json.dumps(state)))
         save(state,id=r['id'])
     output(ready='true',first=str(not state['prior']).lower(),revision=state['revision'],commit=state['commit'],mode=mode,tag=state['tag'],
+           ubuntu_plan=json.dumps(state.get('ubuntu_plan',{}),separators=(',',':')),
            rid=state['id'],profile=p['profile'],ecosystem=p['ecosystem'],cargo=str(p['ecosystem']=='cargo').lower(),
            targets=json.dumps(p['formats']),architectures=json.dumps(p['architectures']))
 

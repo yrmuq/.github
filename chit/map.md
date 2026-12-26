@@ -12,6 +12,7 @@
 - `ci/npm_recovery.py` — verifies the original release run, latest tag, assets and package identity before resuming only npm publication.
 - `ci/version.py` — independently reproduce the version-only tree before protected promotion.
 - `ci/sync.py` — skip builds after idle or version-only sync.
+- `ci/ubuntu.py` and `ubuntu.yml` — published image selection, native package checks and per-target cache refresh decisions.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
 - `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks before rollback.
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.

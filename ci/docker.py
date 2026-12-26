@@ -35,8 +35,10 @@ def build():
     args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
           '--cache-from','type=gha,scope='+scope,'--cache-to','type=gha,mode=max,scope='+scope,
           '--provenance=false','--output','type=oci,dest=image.tar']
-    if 'refresh_stage' in spec:
-        args+=['--no-cache-filter',spec['refresh_stage']]
+    from ubuntu import build_options, probe
+    plan = json.loads(os.getenv('UBUNTU_PLAN') or '{}')
+    decision = plan[name+'/'+arch] if plan and mode=='stable' else None
+    args += build_options(spec,decision)
     for k,v in labels.items():
         args+=['--label','org.opencontainers.image.'+k+'='+v]
     sp.run(args+['.'],check=True)
@@ -45,6 +47,8 @@ def build():
     require(info['Architecture']==arch and all(info['Labels'].get('org.opencontainers.image.'+k)==v
             for k,v in labels.items()),'CI-OCI-001: Invalid architecture or OCI labels')
     run('skopeo','copy',ref,'docker-daemon:local/test:ci')
+    if (decision and decision['refresh']) or mode == 'fixture':
+        require(not probe('local/test:ci'), 'CI-APT-012: Pending upgrades in rebuilt image')
     sp.run(['bash','-euo','pipefail','-c',project['commands']['test']],env=dict(os.environ,IMAGE='local/test:ci'),check=True)
     Path('metadata.json').write_text(json.dumps(dict(digest=info['Digest'],archive=digest(Path('image.tar')),
         commit=commit,variant=name,arch=arch)))

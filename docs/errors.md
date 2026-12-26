@@ -198,3 +198,15 @@
 | `CI-NPM-008` | The npm Latest tag or archive integrity failed to match the published package in time. |
 | `CI-ANDROID-010` | The application process was missing after the Android launch test. |
 | `CI-COMPANION-007` | The client build received an invalid release or development version. |
+| `CI-APT-001` | APT returned an incomplete simulation or proposed removing packages. |
+| `CI-APT-002` | A package index, image pull or upgrade simulation failed or timed out. |
+| `CI-APT-003` | The published manifest has no unique verified image for the selected architecture. |
+| `CI-APT-004` | The image does not match the published architecture, version, revision or cache key format. |
+| `CI-APT-005` | Ubuntu checks require an explicit refresh stage or a dedicated cache input. |
+| `CI-APT-006` | The latest release lacks a stable version or full source revision. |
+| `CI-APT-007` | A package report is stale or covers another release. |
+| `CI-APT-008` | The package check selected an unknown target or an invalid refresh mode or key. |
+| `CI-APT-009` | The package checks did not cover all configured images and architectures. |
+| `CI-APT-010` | The package cache key must be a SHA-256 digest. |
+| `CI-APT-011` | The dedicated cache input must be a declared text input mounted by each Dockerfile, separate from version files and stage refresh. |
+| `CI-APT-012` | A rebuilt image still has pending package upgrades. Check the package step and mirror freshness. |

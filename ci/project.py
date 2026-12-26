@@ -125,6 +125,12 @@ def validate(p):
             require(re.fullmatch('[a-z0-9-]+', variant), 'CI-PROFILE-031: Invalid variant')
             stages = re.findall(r'(?im)^\s*FROM\s+([^\n]+)',local(path).read_text())
             require(stages and all(re.fullmatch(r'(?:--platform=\S+ )?ubuntu:26\.04@sha256:[0-9a-f]{64}(?: [aA][sS] [\w-]+)?', s) for s in stages), 'CI-PROFILE-032: Pin every Docker stage')
+            if 'refresh_input' in d:
+                key = d['refresh_input']
+                require('refresh_stage' not in d and isinstance(key,str) and key in p['inputs']
+                        and key not in p['versions'] and re.fullmatch(r'[a-zA-Z0-9_./-]+[.]txt',key)
+                        and ('type=bind,source='+key+',') in local(path).read_text(),
+                        'CI-APT-011: Invalid Ubuntu package cache input')
             if 'refresh_stage' in d:
                 stage = d['refresh_stage']
                 require(isinstance(stage, str) and re.fullmatch('[a-z][a-z0-9_-]*', stage) and
