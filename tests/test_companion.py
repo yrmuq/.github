@@ -22,28 +22,30 @@ class Distribution(unittest.TestCase):
         with self.assertRaises(ValueError):
             project.validate(self.fixture)
 
-    def test_partial(self):
-        self.assertEqual(companion.changes(['mobile/app'], 'mobile'), (False,True))
-        self.assertEqual(companion.changes(['server'], 'mobile'), (True,False))
-        self.assertEqual(companion.changes(['mobile/app','mobile2/app'], 'mobile'), (True,True))
-
     def test_reuse(self):
         import json
         sha = 'a'*40
-        name = 'demo-dev.apk'
-        info = dict(source=sha,shared='revision',client=sha,image=sha,assets={name:'digest'},
+        version = '0.1.0-dev.2'
+        name = 'demo-0.1.0-dev.2.apk'
+        self.enterContext(patch.object(companion,'sha',sha))
+        info = dict(source=sha,version=version,shared='revision',client=sha,image=sha,assets={name:'digest'},
                     run=1,images={'example':['ref']})
-        draft = dict(target_commitish=sha,body=json.dumps(info),
+        draft = dict(draft=True,target_commitish=sha,body=json.dumps(info),
                      assets=[dict(name=name,state='uploaded',digest='digest')])
-        with patch.object(companion,'api',return_value={'conclusion':'success'}), \
-                patch.object(companion,'manifests',return_value=['ref']), \
-                patch.object(companion,'git',return_value='server') as git:
-            self.assertEqual(companion.reusable(draft,self.spec,'revision'),dict(client=sha,assets=info['assets']))
+        with patch.object(companion,'api',return_value={'head_sha':sha,'conclusion':'success'}), \
+                patch.object(companion,'manifests',return_value=['ref']):
+            def reuse(number=version):
+                return companion.reusable(draft,self.spec,'revision',number)
+            self.assertEqual(reuse(),dict(client=sha,assets=info['assets'],image=sha,images=info['images']))
+            self.assertFalse(reuse('0.1.0-dev.3'))
             draft['assets'][0]['digest']='other'
-            self.assertFalse(companion.reusable(draft,self.spec,'revision'))
-            git.return_value='mobile/app'
-            self.assertEqual(companion.reusable(draft,self.spec,'revision'),dict(image=sha,images=info['images']))
-            self.assertFalse(companion.reusable(draft,self.spec,'outdated'))
+            self.assertEqual(reuse(),dict(image=sha,images=info['images']))
+            draft['assets'][0]['digest']='digest'
+            with patch.object(companion, 'manifests',return_value=['new']):
+                self.assertEqual(reuse(),dict(client=sha,assets=info['assets']))
+            with patch.object(companion,'sha','b'*40):
+                self.assertFalse(reuse())
+            self.assertFalse(companion.reusable(draft,self.spec,'outdated',version))
 
     def test_promote_only_the_published_transaction(self):
         import tempfile

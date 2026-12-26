@@ -6,6 +6,7 @@
 - Keep version verification read-only. The publisher checks the private draft before dispatch because the verifier cannot read draft releases with its token.
 - Enable numbered desktop drafts only for migrated callers. Older update checks reject development suffixes.
 - Reuse desktop packages from successful Actions runs. Read-only build jobs cannot see the private draft.
+- Reuse each companion package only for an identical source and version because the client and image embed the same build number.
 
 ## Compatibility Workarounds
 

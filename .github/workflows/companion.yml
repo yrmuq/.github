@@ -46,9 +46,12 @@ jobs:
           sys.path.insert(0,'shared-ci/ci')
           from project import read, output, require
           from companion import filename
+          from release import write_versions
           c = read()['docker']['companion']
           tag = os.environ['TAG']
-          require(re.fullmatch(r'dev|v[0-9]+[.][0-9]+[.][0-9]+',tag), 'Invalid tag')
+          require(re.fullmatch(r'dev|v[0-9]+[.][0-9]+[.][0-9]+|[0-9]+[.][0-9]+[.][0-9]+-dev[.][1-9][0-9]*',tag), 'Invalid tag')
+          if '-dev.' in tag:
+              write_versions(read(), tag)
           output(name=filename(c,tag),format=c['format'],certificate=c.get('certificate',''))
           PY
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -64,7 +67,9 @@ jobs:
           gradle-version: '8.11.1'
           cache-provider: basic
           cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - run: python3 shared-ci/ci/project.py run companion
+      - env:
+          VERSION_NAME: ${{ inputs.version }}
+        run: python3 shared-ci/ci/project.py run companion
       - id: verify
         run: |
           test -s client.bin && test ! -L client.bin
@@ -95,7 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(sha256sum client.bin | cut -d' ' -f1)" = "$HASH"
-          [[ "$NAME" =~ ^[a-zA-Z0-9_-]+-(dev|v[0-9]+\.[0-9]+\.[0-9]+)\.[a-z0-9]+$ ]]
+          [[ "$NAME" =~ ^[a-zA-Z0-9_-]+-(dev|v[0-9]+\.[0-9]+\.[0-9]+|[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*)\.[a-z0-9]+$ ]]
           if [ "$GITHUB_REF_NAME" = dev ]; then
             test "$SOURCE" = "$GITHUB_SHA"
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)" = "$SOURCE"

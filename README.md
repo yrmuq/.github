@@ -53,7 +53,7 @@ jobs:
     uses: yrmuq/.github/.github/workflows/docker-dev.yml@main
 ```
 
-All standalone variants share one GitHub draft and a version such as `1.2.3-dev.1`. The base is the latest stable version or `0.0.0` before the first release. Only new program commits advance the number. Rebuilding the same commit keeps its number. The workflow builds for `linux/amd64` and updates only the `:dev` image tag. Projects with a companion app keep their separate build and signing settings.
+All variants and any companion client share one GitHub draft and a version such as `1.2.3-dev.1`. The base is the latest stable version or `0.0.0` before the first release. Only new program commits advance the number. Rebuilding the same commit keeps its number. The workflow builds for `linux/amd64` and updates only the `:dev` image tag. Companion builds receive `VERSION_NAME` and the same version in the declared version files. Stable filenames and signing settings stay unchanged.
 
 ### Docker checks and publication
 

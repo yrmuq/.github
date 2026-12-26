@@ -20,15 +20,20 @@ mode = os.getenv('BUMP')
 event = os.getenv('GITHUB_EVENT_NAME')
 
 
-def development_version():
+def development_base():
     published = any(not r['draft'] and not r['prerelease'] for r in releases())
     tag = api('releases/latest')['tag_name'] if published else 'v0.0.0'
     require(VERSION.fullmatch(tag), 'Invalid stable version')
+    return tag[1:]
+
+
+def development_version():
+    base = development_base()
     # Only count program commits on dev. Sync merges and maintenance reuse the number.
     count = int(git('rev-list', '--count', '--first-parent', '--no-merges',
                     'origin/main..HEAD', '--', *PROGRAM_PATHS))
     require(count > 0, 'No development commits')
-    return f'{tag[1:]}-dev.{count}'
+    return f'{base}-dev.{count}'
 
 
 def npm_versions(p):

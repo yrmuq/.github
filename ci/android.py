@@ -7,6 +7,7 @@ import subprocess as sp
 import sys
 
 from assets import api, digest, digests, releases, repo, upload
+from release import development_base
 from project import ROOT, changed, git, output, read, require
 
 
@@ -31,17 +32,20 @@ def draft_state():
 def plan(p):
     require(p['profile'] == 'android' and os.environ['GITHUB_REF'] == 'refs/heads/dev', 'Wrong target')
     sha = git('rev-parse', 'HEAD')
+    if git('rev-parse','origin/dev') != sha:
+        return
     if not changed('origin/main', sha) or not changed(git('merge-base','origin/main',sha),sha):
         return
     draft, info = draft_state()
-    base = Path('VERSION').read_text().strip()
+    base = development_base()
     different = not draft or changed(info['source'],sha)
     ver = version(base, info.get('version',''), different)
     revision = git('-C',str(ROOT),'rev-parse','HEAD')
     name = p['name']+'-'+ver+'.apk'
+    previous = api(f"actions/runs/{int(info['run'])}") if draft and info['source']==sha else {}
     if (draft and info['source']==sha and info.get('shared')==revision
             and info['assets']==digests(draft) and list(info['assets'])==[name]
-            and api(f"actions/runs/{int(info['run'])}")['conclusion']=='success'):
+            and previous.get('head_sha')==sha and previous.get('conclusion')=='success'):
         return print('Already verified',name)
     if draft:
         old = next(a for a in draft['assets'] if a['name']==p['name']+'-'+info['version']+'.apk')
@@ -58,7 +62,7 @@ def publish(p):
     draft,info=draft_state()
     if api('git/ref/heads/dev')['object']['sha']!=sha:
         return print('Superseded build')
-    require(ver==version(Path('VERSION').read_text().strip(),info.get('version',''),
+    require(ver==version(development_base(),info.get('version',''),
                          not draft or changed(info['source'],sha)), 'Draft moved')
     name=p['name']+'-'+ver+'.apk'
     expected={name:digest(Path('dist',name))}

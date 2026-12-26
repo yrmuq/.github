@@ -6,40 +6,33 @@ import re
 import subprocess
 import sys
 from assets import api, digest, digests, dist, draft_state, sha, upload
-from project import ROOT, IGNORED, git, output, plan, read, require
+from project import ROOT, git, output, plan, read, require
 from registry import manifests
+from release import development_version
 
 
 def filename(spec, version):
     return f"{spec['name']}-{version}.{spec['format']}"
 
 
-def changes(paths, directory):
-    inside = directory + '/'
-    return any(not f.startswith(inside) for f in paths), any(f.startswith(inside) for f in paths)
-
-
-def reusable(draft, spec, revision):
-    if not draft:
+def reusable(draft, spec, revision, version):
+    if not draft or not draft['draft']:
         return {}
     try:
         info = json.loads(draft['body'])
         source = info['source']
-        if (source != draft['target_commitish'] or info['shared'] != revision or
+        run = api(f"actions/runs/{int(info['run'])}")
+        if (info.get('version') != version or run['head_sha'] != source or source != sha
+                or source != draft['target_commitish'] or info['shared'] != revision or
                 not re.fullmatch('[a-f0-9]{40}', source) or
-                api(f"actions/runs/{int(info['run'])}")['conclusion'] != 'success'):
+                run['conclusion'] != 'success'):
             return {}
-        git('merge-base', '--is-ancestor', source, sha)
-        paths = git('diff','--name-only','--no-renames',source,sha,'--','.',
-                    *[':(exclude)' + item for item in IGNORED if item != '.github/**'],
-                    ':(exclude).github/workflows/**')
-        changed_image, changed_client = changes(paths.splitlines(), spec['directory'])
         result = {}
-        name = filename(spec, 'dev')
-        if not changed_client and digests(draft).get(name) == info['assets'][name]:
+        name = filename(spec, version)
+        if info['client'] == sha and digests(draft) == info['assets'] and set(info['assets']) == {name}:
             result['client'] = info['client']
             result['assets'] = info['assets']
-        if not changed_image and info['images'] and all(
+        if info['image'] == sha and info['images'] and all(
                 manifests(image,'dev') == sorted(refs) for image,refs in info['images'].items()):
             result['image'] = info['image']
             result['images'] = info['images']
@@ -54,9 +47,12 @@ def prepare(p, revision):
     if 'companion' not in p['docker']:
         from docker_dev import prepare_image
         return prepare_image(p, revision)
-    output(version='dev')
+    version = development_version()
+    output(version=version)
     spec = p['docker']['companion']
-    prev = reusable(draft_state(), spec, revision)
+    prev = reusable(draft_state(), spec, revision, version)
+    if 'image' in prev and 'client' in prev:
+        return output(reused='true')
     output(image=str('image' not in prev).lower(), client=str('client' not in prev).lower())
 
 
@@ -66,10 +62,12 @@ def publish(p, revision):
         return publish_image(p, revision)
     spec = p['docker']['companion']
     draft = draft_state()
-    name = filename(spec,'dev')
+    version = os.environ['DEV_VERSION']
+    require(version == development_version(), 'Development base changed')
+    name = filename(spec,version)
     fresh_image = os.environ['IMAGE_BUILT'] == 'true'
     fresh_client = os.environ['CLIENT_BUILT'] == 'true'
-    meta = {} if fresh_image and fresh_client else reusable(draft, spec, revision)
+    meta = {} if fresh_image and fresh_client else reusable(draft, spec, revision, version)
     if fresh_image:
         meta.update(image=sha, images=json.loads((dist/'images.json').read_text()))
     if fresh_client:
@@ -82,8 +80,8 @@ def publish(p, revision):
     for image, refs in meta['images'].items():
         require(manifests(image,'dev') == sorted(refs), 'Dev image changed')
     require(api('git/ref/heads/dev')['object']['sha'] == sha,'Superseded build')
-    meta.update(source=sha,shared=revision,run=os.environ['GITHUB_RUN_ID'])
-    data = dict(tag_name='dev',draft=True,prerelease=False,name=p['name']+' dev',
+    meta.update(source=sha,shared=revision,version=version,run=os.environ['GITHUB_RUN_ID'])
+    data = dict(tag_name='dev',draft=True,prerelease=False,name=p['name']+' '+version,
                 target_commitish=sha,body=json.dumps(meta,sort_keys=True))
     current = api(f"releases/{draft['id']}",'PATCH',data) if draft else api('releases','POST',data)
     upload(current,meta['assets'])

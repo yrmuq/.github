@@ -23,6 +23,10 @@ def matrix():
 
 
 def build():
+    if mode == 'dev' and version != 'dev':
+        from release import write_versions
+        require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*',version), 'Invalid development version')
+        write_versions(project, version)
     arch=os.environ['ARCH']
     name=os.environ['VARIANT']
     scope=f'{name}-{arch}-{mode}-{digest(Path(spec["variants"][name]))[7:23]}'

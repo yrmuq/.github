@@ -15,5 +15,6 @@ jobs:
   client:
     uses: ./.github/workflows/companion.yml
     with:
+      version: 0.1.0-dev.2
       source: ${{ github.sha }}
       revision: ${{ github.sha }}

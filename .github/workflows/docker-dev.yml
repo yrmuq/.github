@@ -7,6 +7,9 @@ on:
       ANDROID_KEY_ALIAS: {required: false}
       ANDROID_KEY_PASSWORD: {required: false}
 permissions: {contents: read}
+concurrency:
+  group: docker-dev-${{ github.sha }}
+  queue: max
 jobs:
   plan:
     if: github.ref == 'refs/heads/dev'
@@ -45,6 +48,7 @@ jobs:
       source: ${{ github.sha }}
       revision: ${{ needs.plan.outputs.revision }}
       publish: true
+      version: ${{ needs.plan.outputs.version }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
