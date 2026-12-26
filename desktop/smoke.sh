@@ -2,7 +2,7 @@
 set -eu
 session=${1:?display server required}
 set -- "$PWD"/dist/*-$(uname -m).AppImage
-test "$#" = 1 && test -f "$1" || exit 1
+test "$#" = 1 && test -f "$1" || { echo "CI-DESKTOP-006: Expected one AppImage" >&2; exit 1; }
 package=$1
 . /etc/os-release
 case "$ID" in
@@ -19,7 +19,7 @@ case "$ID" in
             libwayland-client libX11 libxcb libXcursor libXi libXrandr freetype zlib-ng-compat dejavu-sans-fonts \
             pipewire-libs pipewire-jack-audio-connection-kit-libs alsa-lib libusb1
         ;;
-    *) exit 1 ;;
+    *) echo "CI-DESKTOP-007: Unsupported test host" >&2; exit 1 ;;
 esac
 install -m 755 "$package" /tmp/application.AppImage
 if [ "$session" = x11 ]; then

@@ -8,7 +8,7 @@ echo "${SIGNED#sha256:}  $apk" | sha256sum -c -
 start() {
   adb shell am start -W -S -n "$app/$activity"
   sleep 3
-  adb shell pidof "$app" || { adb logcat -d -b crash; exit 1; }
+  adb shell pidof "$app" || { echo "CI-ANDROID-010: Application stopped" >&2; adb logcat -d -b crash; exit 1; }
 }
 if [ ! -f previous.apk ]; then
   cp "$apk" previous.apk

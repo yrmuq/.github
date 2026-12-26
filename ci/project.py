@@ -31,7 +31,7 @@ def git(*args):
 def output(**values):
     with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
         for key, value in values.items():
-            require('\n' not in str(value), 'Invalid output')
+            require('\n' not in str(value), 'CI-PROFILE-001: Invalid output')
             print(f'{key}={value}', file=f)
 
 
@@ -42,7 +42,7 @@ def yaml(path):
 def local(path):
     p = Path(path)
     require(not p.is_absolute() and '..' not in p.parts and p.is_file()
-            and p.resolve().is_relative_to(Path.cwd()) and not p.is_symlink(), f'Invalid input {p}')
+            and p.resolve().is_relative_to(Path.cwd()) and not p.is_symlink(), f'CI-PROFILE-002: Invalid input {p}')
     return p
 
 
@@ -52,86 +52,86 @@ def changed(before, after):
 
 def validate(p):
     require(set(p) <= {'profile','name','id','ecosystem','architectures','formats','versions',
-                       'inputs','commands','android','desktop','docker','assets','cache'}, 'Unknown project option')
-    require(p['profile'] in PROFILES, 'Unknown profile')
+                       'inputs','commands','android','desktop','docker','assets','cache'}, 'CI-PROFILE-003: Unknown project option')
+    require(p['profile'] in PROFILES, 'CI-PROFILE-004: Unknown profile')
     for key in ('name', 'id', 'ecosystem'):
-        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', p[key]), key)
+        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', p[key]), f'CI-PROFILE-005: Invalid project identifier {key}')
     for key in ('architectures','formats','versions','inputs'):
-        require(isinstance(p[key], list) and len(set(p[key])) == len(p[key]), key)
+        require(isinstance(p[key], list) and len(set(p[key])) == len(p[key]), f'CI-PROFILE-006: Invalid or duplicate list entries {key}')
     if p['profile']=='android':
         require(p['architectures']==['universal'] and p['formats']==['apk'] and
-                p['versions']==['VERSION'] and p['ecosystem']=='gradle', 'Android distribution')
+                p['versions']==['VERSION'] and p['ecosystem']=='gradle', 'CI-PROFILE-007: Android distribution')
     else:
-        require(set(p['architectures']) <= {'x86_64', 'aarch64'}, 'Unsupported architecture')
+        require(set(p['architectures']) <= {'x86_64', 'aarch64'}, 'CI-PROFILE-008: Unsupported architecture')
     for item in p['inputs'] + p['versions']:
         local(item)
     commands = p['commands']
     require(isinstance(commands, dict) and commands.get('check') and
-            all(isinstance(v, str) and v.strip() for v in commands.values()), 'Invalid commands')
+            all(isinstance(v, str) and v.strip() for v in commands.values()), 'CI-PROFILE-009: Invalid commands')
     if p['profile'] in ('infrastructure', 'documentation'):
-        require(not p['formats'] and not p['architectures'], 'Unexpected distribution')
+        require(not p['formats'] and not p['architectures'], 'CI-PROFILE-010: Unexpected distribution')
         return
     if p['profile']=='android':
         a=p['android']
         require(re.fullmatch(r'[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+',p['id'])
                 and re.fullmatch(r'\.[a-zA-Z0-9_.]+',a['activity'])
-                and {'apk','test'} <= commands.keys(), 'Android entry point')
+                and {'apk','test'} <= commands.keys(), 'CI-PROFILE-011: Android entry point')
         for channel in ('dev','release'):
             require(re.fullmatch('[a-f0-9]{64}',a[channel]['certificate']) and
-                    re.fullmatch('[a-zA-Z0-9_-]+',a[channel]['alias']), 'Android signing identity')
-        require(a['dev']['certificate']!=a['release']['certificate'], 'Separate signing identities')
+                    re.fullmatch('[a-zA-Z0-9_-]+',a[channel]['alias']), 'CI-PROFILE-012: Android signing identity')
+        require(a['dev']['certificate']!=a['release']['certificate'], 'CI-PROFILE-013: Separate signing identities')
         return
-    require('x86_64' in p['architectures'] and p['formats'] and p['versions'], 'Missing distribution')
+    require('x86_64' in p['architectures'] and p['formats'] and p['versions'], 'CI-PROFILE-014: Missing distribution')
     if p['profile'] == 'desktop':
-        require(set(p['formats']) == {'appimage','flatpak'}, 'Missing desktop format')
+        require(set(p['formats']) == {'appimage','flatpak'}, 'CI-PROFILE-015: Missing desktop format')
         d = p['desktop']
-        require(type(d.get('numbered_dev', False)) is bool, 'Invalid desktop dev option')
+        require(type(d.get('numbered_dev', False)) is bool, 'CI-PROFILE-016: Invalid desktop dev option')
         if d.get('numbered_dev'):
             require(p['ecosystem'] == 'cargo' and {'Cargo.toml', 'Cargo.lock'} <= set(p['versions']),
-                    'Numbered desktop builds require Cargo version files')
+                    'CI-PROFILE-017: Numbered desktop builds require Cargo version files')
         m = yaml(local(d['manifest']))
-        require(m['app-id'] == p['id'], 'Flatpak identity')
+        require(m['app-id'] == p['id'], 'CI-PROFILE-018: Flatpak identity')
         require(m['runtime'] != 'org.freedesktop.Platform' or
                 f"FREEDESKTOP_RUNTIME={m['runtime-version']}" in
-                (ROOT/'desktop/platform.env').read_text().splitlines(), 'Flatpak runtime mismatch')
+                (ROOT/'desktop/platform.env').read_text().splitlines(), 'CI-PROFILE-019: Flatpak runtime mismatch')
         for k in ('title','remote','key'):
-            require(re.fullmatch('[a-zA-Z0-9._-]+', d[k]) and d[k] not in ('.','..'), k)
+            require(re.fullmatch('[a-zA-Z0-9._-]+', d[k]) and d[k] not in ('.','..'), f'CI-PROFILE-020: Invalid desktop identifier {k}')
         require(re.fullmatch(r'https://[\w.-]+/[\w./-]*/', d['url'])
-                and re.fullmatch('[a-f0-9]{64}', d['key_sha256']), 'Invalid Pages settings')
+                and re.fullmatch('[a-f0-9]{64}', d['key_sha256']), 'CI-PROFILE-021: Invalid Pages settings')
         if 'key_transition' in d:
             change = d['key_transition']
             require(all(re.fullmatch(r'v\d+\.\d+\.\d+', change[k]) for k in ('from','to'))
                     and change['from'] != change['to'] and 'VERSION' in p['versions']
                     and re.fullmatch('[a-f0-9]{64}', change['ref_sha256'])
-                    and type(change.get('owner_patch',False)) is bool, 'Invalid Flatpak key transition')
-        require(not Path(d['config']).is_absolute() and '..' not in Path(d['config']).parts, 'Config path')
-        require({'test','upgrade'} <= commands.keys(), 'Missing package tests')
+                    and type(change.get('owner_patch',False)) is bool, 'CI-PROFILE-022: Invalid Flatpak key transition')
+        require(not Path(d['config']).is_absolute() and '..' not in Path(d['config']).parts, 'CI-PROFILE-023: Config path')
+        require({'test','upgrade'} <= commands.keys(), 'CI-PROFILE-024: Missing package tests')
     if p['profile'] not in ('desktop','docker'):
-        require(p.get('assets') and all(re.fullmatch(r'[A-Za-z0-9._+-]+',name) for name in p['assets']), 'Missing output files')
+        require(p.get('assets') and all(re.fullmatch(r'[A-Za-z0-9._+-]+',name) for name in p['assets']), 'CI-PROFILE-025: Missing output files')
     if p['profile'] == 'docker':
-        require(p['formats'] == ['docker'], 'Docker profile')
+        require(p['formats'] == ['docker'], 'CI-PROFILE-026: Docker profile')
         d = p['docker']
-        require(re.fullmatch('[A-Za-z0-9.+-]+', d['license']), 'OCI license')
+        require(re.fullmatch('[A-Za-z0-9.+-]+', d['license']), 'CI-PROFILE-027: OCI license')
         if 'node' in d:
-            require(re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+',d['node']), 'Pin Node.js runtime')
+            require(re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+',d['node']), 'CI-PROFILE-028: Pin Node.js runtime')
         if 'companion' in d:
             c = d['companion']
             require(re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]*', c['name']) and
                     re.fullmatch('[A-Za-z0-9_-]+', c['directory']) and
-                    re.fullmatch('[a-z0-9]+', c['format']) and 'companion' in commands, 'Invalid companion')
+                    re.fullmatch('[a-z0-9]+', c['format']) and 'companion' in commands, 'CI-PROFILE-029: Invalid companion')
             if c['format'] == 'apk':
-                require(re.fullmatch('[a-f0-9]{64}', c['certificate']), 'Missing signing certificate')
+                require(re.fullmatch('[a-f0-9]{64}', c['certificate']), 'CI-PROFILE-030: Missing signing certificate')
         for variant, path in d['variants'].items():
-            require(re.fullmatch('[a-z0-9-]+', variant), 'Invalid variant')
+            require(re.fullmatch('[a-z0-9-]+', variant), 'CI-PROFILE-031: Invalid variant')
             stages = re.findall(r'(?im)^\s*FROM\s+([^\n]+)',local(path).read_text())
-            require(stages and all(re.fullmatch(r'(?:--platform=\S+ )?ubuntu:26\.04@sha256:[0-9a-f]{64}(?: [aA][sS] [\w-]+)?', s) for s in stages), 'Pin every Docker stage')
+            require(stages and all(re.fullmatch(r'(?:--platform=\S+ )?ubuntu:26\.04@sha256:[0-9a-f]{64}(?: [aA][sS] [\w-]+)?', s) for s in stages), 'CI-PROFILE-032: Pin every Docker stage')
             if 'refresh_stage' in d:
                 stage = d['refresh_stage']
                 require(isinstance(stage, str) and re.fullmatch('[a-z][a-z0-9_-]*', stage) and
-                        any(s.lower().endswith(' as ' + stage) for s in stages), 'Unknown Docker refresh stage')
-        require(d['variants'] and 'test' in commands, 'Missing Docker tests')
+                        any(s.lower().endswith(' as ' + stage) for s in stages), 'CI-PROFILE-033: Unknown Docker refresh stage')
+        require(d['variants'] and 'test' in commands, 'CI-PROFILE-034: Missing Docker tests')
     else:
-        require(all(re.fullmatch('[a-z0-9-]+', f) and f in commands for f in p['formats']), 'Missing builder')
+        require(all(re.fullmatch('[a-z0-9-]+', f) and f in commands for f in p['formats']), 'CI-PROFILE-035: Missing builder')
 
 
 def read():
@@ -184,12 +184,12 @@ def plan(p):
     profile = p['profile']
     if profile in ('desktop','android','library') or (profile == 'docker' and os.getenv('MODE') != 'fixture'):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
-        require(set(dev['paths-ignore']) == set(IGNORED), 'Wrong development filters')
-        require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'Release schedule')
+        require(set(dev['paths-ignore']) == set(IGNORED), 'CI-PROFILE-036: Wrong development filters')
+        require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'CI-PROFILE-037: Release schedule')
         if profile == 'docker':
-            require(dev['branches'] == ['dev'], 'Wrong development branch')
+            require(dev['branches'] == ['dev'], 'CI-PROFILE-038: Wrong development branch')
             scan = yaml('.github/workflows/trivy.yml')
-            require(scan['on']['schedule'] == [{'cron':'0 9 * * 5'}], 'Scan schedule')
+            require(scan['on']['schedule'] == [{'cron':'0 9 * * 5'}], 'CI-PROFILE-039: Scan schedule')
             check_image_reports(p, scan['jobs'])
     targets = p['formats']
     if os.getenv('MODE') == 'dev':

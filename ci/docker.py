@@ -43,7 +43,7 @@ def build():
     ref='oci-archive:image.tar'
     info=json.loads(run('skopeo','inspect',ref))
     require(info['Architecture']==arch and all(info['Labels'].get('org.opencontainers.image.'+k)==v
-            for k,v in labels.items()),'Invalid architecture or OCI labels')
+            for k,v in labels.items()),'CI-OCI-001: Invalid architecture or OCI labels')
     run('skopeo','copy',ref,'docker-daemon:local/test:ci')
     sp.run(['bash','-euo','pipefail','-c',project['commands']['test']],env=dict(os.environ,IMAGE='local/test:ci'),check=True)
     Path('metadata.json').write_text(json.dumps(dict(digest=info['Digest'],archive=digest(Path('image.tar')),
@@ -52,9 +52,9 @@ def build():
 
 def publish():
     if mode=='dev':
-        require(api('git/ref/heads/dev')['object']['sha']==commit,'Stale dev image')
+        require(api('git/ref/heads/dev')['object']['sha']==commit,'CI-OCI-002: Stale dev image')
     else:
-        require(re.fullmatch(r'v\d+\.\d+\.\d+',version) and mode=='stable','Wrong release mode')
+        require(re.fullmatch(r'v\d+\.\d+\.\d+',version) and mode=='stable','CI-OCI-003: Wrong release mode')
     run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
     results={}
     for variant in spec['variants']:
@@ -67,14 +67,14 @@ def publish():
             folder=archive_folder(Path('images'), variant, arch, len(matrix()))
             item=json.loads((folder/'metadata.json').read_text())
             tar=folder/'image.tar'
-            require((variant,arch,commit,digest(tar))==(item['variant'],item['arch'],item['commit'],item['archive']),'Image mismatch')
+            require((variant,arch,commit,digest(tar))==(item['variant'],item['arch'],item['commit'],item['archive']),'CI-OCI-004: Image mismatch')
             ref=image+'@'+item['digest']
             run('skopeo','copy','--preserve-digests','oci-archive:'+str(tar),'docker://'+ref)
             refs.append(ref)
         tags=['dev'] if mode=='dev' else [version,commit]
         run('docker','buildx','imagetools','create',*[v for tag in tags for v in ['-t',image+':'+tag]],*refs)
         def verify(tag):
-            require(manifests(image,tag)==sorted(refs),'Wrong manifest')
+            require(manifests(image,tag)==sorted(refs),'CI-OCI-005: Wrong manifest')
         for ref in refs:
             check_pull(ref)
         for tag in tags:
@@ -93,9 +93,9 @@ def promote():
     targets = verified_targets(latest, records, version, commit, registry, spec['variants'])
     run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
     for image, refs in targets.items():
-        require(api('releases/latest')['id']==latest['id'], 'A newer release exists')
+        require(api('releases/latest')['id']==latest['id'], 'CI-OCI-006: A newer release exists')
         run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+version)
-        require(manifests(image,'latest')==sorted(refs),'Wrong promoted manifest')
+        require(manifests(image,'latest')==sorted(refs),'CI-OCI-007: Wrong promoted manifest')
 
 
 if __name__=='__main__':

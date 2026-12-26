@@ -16,7 +16,7 @@ status=$(curl --silent --show-error --retry 3 --output "$registry" --write-out '
 case "$status" in
   200) [[ $(jq -r .dist.integrity "$registry") == "$integrity" ]] ;;
   404) npm publish "$archive" --access public --provenance --tag latest ;;
-  *) echo "Unexpected npm registry response: $status" >&2; exit 1 ;;
+  *) echo "CI-NPM-007: Unexpected npm registry response: $status" >&2; exit 1 ;;
 esac
 for attempt in $(seq 1 24); do
   if [[ $(npm view "$name@latest" version 2>/dev/null || true) == "$VERSION" &&
@@ -25,4 +25,5 @@ for attempt in $(seq 1 24); do
   fi
   sleep 10
 done
+echo "CI-NPM-008: Package verification timed out" >&2
 exit 1

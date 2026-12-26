@@ -14,11 +14,11 @@ def cancel(rid, commit):
     r=api(f'releases/{rid}')
     s=draft_state(r)
     require(r['draft'] and s and s['id']==rid and s['commit']==commit==r['target_commitish']
-            and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'Not the requested draft')
+            and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'CI-RECOVERY-001: Not the requested draft')
     ref=f"reserved/{s['mode']}/{s['source']}/{s['tag']}"
-    require(s['ref']==ref and git('rev-parse',ref+'^{commit}')==commit,'Reservation mismatch')
+    require(s['ref']==ref and git('rev-parse',ref+'^{commit}')==commit,'CI-RECOVERY-002: Reservation mismatch')
     require(not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying')
-            and api('git/ref/heads/main')['object']['sha']==s['source'],'Reconcile deployment first')
+            and api('git/ref/heads/main')['object']['sha']==s['source'],'CI-RECOVERY-003: Reconcile deployment first')
     original=api(f"actions/runs/{int(s['run'])}")
     require(original['status']=='completed' and original['head_sha']==s['source'] and
             original['head_branch']=='main' and original['path']=='.github/workflows/release.yml',
@@ -31,7 +31,7 @@ def cancel(rid, commit):
             image='ghcr.io/'+repo.lower()+('' if variant=='default' else '-'+variant)
             for tag in (s['tag'],commit):
                 require_absent(image,tag)
-    require(digests(r)==s.get('assets',{}),'Check partial uploads')
+    require(digests(r)==s.get('assets',{}),'CI-RECOVERY-004: Check partial uploads')
     require(api(f'releases/{rid}')==r and not git('ls-remote','--tags','origin','refs/tags/'+s['tag'])
             and api('git/ref/tags/'+ref)['object']['sha']==commit, 'CI-RELEASE-003: Reservation changed during cancellation')
     api(f'releases/{rid}','DELETE')
@@ -40,15 +40,15 @@ def cancel(rid, commit):
 
 def identity(release):
     require(not release['draft'] and not release['prerelease'] and VERSION.fullmatch(release['tag_name']),
-            'Expected a published stable release')
+            'CI-RECOVERY-005: Expected a published stable release')
     sha=git('rev-parse',release['tag_name']+'^{commit}')
     return dict(rid=release['id'],tag=release['tag_name'],sha=sha,assets=digests(release))
 
 
 def select(tag):
-    require(VERSION.fullmatch(tag),'Invalid tag')
+    require(VERSION.fullmatch(tag),'CI-RECOVERY-006: Invalid tag')
     current=api('releases/latest')
-    require(current['tag_name']==tag,'Preserve newer releases')
+    require(current['tag_name']==tag,'CI-RECOVERY-007: Preserve newer releases')
     prior=max((r for r in releases() if not r['draft'] and not r['prerelease'] and
                VERSION.fullmatch(r['tag_name']) and r['published_at']<current['published_at']),
               key=lambda r: r['published_at'], default=None)
@@ -56,19 +56,19 @@ def select(tag):
 
 
 def fetch(record,name,folder):
-    require(name in record['assets'],'Missing verified asset '+name)
+    require(name in record['assets'],'CI-RECOVERY-008: Missing verified asset '+name)
     path=Path(folder)/name
     path.parent.mkdir(exist_ok=True)
     run('gh','release','download',record['tag'],'--repo',repo,'-p',name,'--dir',folder)
-    require(digest(path)==record['assets'][name],'Wrong published bytes')
+    require(digest(path)==record['assets'][name],'CI-RECOVERY-009: Wrong published bytes')
     return path
 
 
 def container_probe(record,variant):
     images=json.loads(fetch(record,'images.json',record['tag']).read_text())
-    require(variant in images and variant.startswith('ghcr.io/'+repo.lower()),'Unknown image')
+    require(variant in images and variant.startswith('ghcr.io/'+repo.lower()),'CI-RECOVERY-010: Unknown image')
     from registry import manifests
-    require(manifests(variant,record['tag'])==sorted(images[variant]),'Changed index')
+    require(manifests(variant,record['tag'])==sorted(images[variant]),'CI-RECOVERY-011: Changed index')
     image=variant+':'+record['tag']
     run('docker','pull',image)
     result=sp.run(['docker','run','--rm','--network=none','--read-only',image],timeout=45)
@@ -89,7 +89,7 @@ def probe(p,record,kind):
         run('adb','uninstall',app)
         if 'FATAL EXCEPTION:' in logs and ('Process: '+app+', PID:') in logs and not alive:
             return 134
-        require(alive and not logs.strip(), 'Inconclusive startup')
+        require(alive and not logs.strip(), 'CI-RECOVERY-012: Inconclusive startup')
         return 0
     if kind=='docker':
         return container_probe(record,os.environ['IMAGE'])
@@ -118,20 +118,20 @@ def confirm(p,tag):
         if code not in (-6,-11,134,139):
             continue
         if evidence['prior']:
-            require(probe(p,evidence['prior'],kind)==0,'No working baseline')
+            require(probe(p,evidence['prior'],kind)==0,'CI-RECOVERY-013: No working baseline')
         evidence.update(signal=code,kind=kind)
         output(evidence=json.dumps(evidence,sort_keys=True))
         return
-    raise ValueError('Crash not independently reproduced')
+    raise ValueError('CI-RECOVERY-014: Crash not independently reproduced')
 
 
 def verified():
     a,b=os.environ['FIRST'],os.environ['SECOND']
-    require(a and a==b,'Inconsistent evidence')
+    require(a and a==b,'CI-RECOVERY-015: Inconsistent evidence')
     data=json.loads(a)
-    require(data.pop('kind') in ('AppImage','flatpak','docker','apk'),'Invalid format')
-    require(data.pop('signal') in (-6,-11,134,139),'Unconfirmed failure')
-    require(data==select(data['bad']['tag']),'Live release changed')
+    require(data.pop('kind') in ('AppImage','flatpak','docker','apk'),'CI-RECOVERY-016: Invalid format')
+    require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')
+    require(data==select(data['bad']['tag']),'CI-RECOVERY-018: Live release changed')
     return data
 
 
@@ -164,14 +164,14 @@ def withdraw(p):
         run('sha256sum','-c','pages.sha256')
     if previous:
         api(f"releases/{previous['rid']}",'PATCH',dict(make_latest='true'))
-        require(identity(api('releases/latest'))==previous,'Failed to restore Latest')
+        require(identity(api('releases/latest'))==previous,'CI-RECOVERY-019: Failed to restore Latest')
         if p['profile']=='desktop':
             for arch in p['architectures']:
                 fetch(previous,p['name']+'-'+arch+'.AppImage.zsync','restored')
-    require(identity(api(f"releases/{bad['rid']}"))==bad,'Changed release')
+    require(identity(api(f"releases/{bad['rid']}"))==bad,'CI-RECOVERY-020: Changed release')
     api(f"releases/{bad['rid']}",'DELETE')
-    require(not any(r['id']==bad['rid'] for r in releases()),'Withdrawal incomplete')
-    require(api('git/ref/tags/'+bad['tag'])['object']['sha']==bad['sha'],'Stable tag changed')
+    require(not any(r['id']==bad['rid'] for r in releases()),'CI-RECOVERY-021: Withdrawal incomplete')
+    require(api('git/ref/tags/'+bad['tag'])['object']['sha']==bad['sha'],'CI-RECOVERY-022: Stable tag changed')
     print('::warning::Retired '+bad['tag']+'. Copies already downloaded may remain in use.')
 
 

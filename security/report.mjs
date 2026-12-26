@@ -21,14 +21,14 @@ export async function scanFindings(
     if (!/^[a-f0-9]{40}$/.test(expected) || source !== expected ||
         !Number.isFinite(scanned) || scanned > now ||
         now - scanned > 24 * 3600000) {
-        throw new Error('The vulnerability report is stale or covers another commit');
+        throw new Error('CI-SCAN-003: The vulnerability report is stale or covers another commit');
     }
     const database = JSON.parse(await readFile(join(directory, 'database.json'), 'utf8'));
     const updated = Date.parse(database.UpdatedAt);
     const expires = Date.parse(database.NextUpdate);
     if (!Number.isFinite(updated) || !Number.isFinite(expires) ||
         updated > scanned || scanned - updated > 48 * 3600000 || expires < scanned) {
-        throw new Error('The vulnerability report used stale or unverified data');
+        throw new Error('CI-SCAN-004: The vulnerability report used stale or unverified data');
     }
     const raw = JSON.parse(await readFile(join(directory, 'trivy.json'), 'utf8'));
     if (allowEmpty && raw.SchemaVersion === 2 && raw.Results === undefined) {
@@ -38,12 +38,12 @@ export async function scanFindings(
         (!cargo && !raw.Results.some(r => r.Packages?.length) && !allowEmpty) ||
         cargo && !raw.Results.some(result => result.Type === 'cargo' &&
             /(?:^|\/)Cargo\.lock$/.test(result.Target) && result.Packages?.length)) {
-        throw new Error('Trivy did not cover the requested project packages');
+        throw new Error('CI-SCAN-005: Trivy did not cover the requested project packages');
     }
     return raw.Results.flatMap(result => (result.Vulnerabilities ?? []).map(item => {
         if (![item.VulnerabilityID, item.PkgName, item.InstalledVersion, item.Severity]
             .every(value => typeof value === 'string' && value.length)) {
-            throw new Error('Incomplete Trivy finding');
+            throw new Error('CI-SCAN-006: Incomplete Trivy finding');
         }
         return { id: item.VulnerabilityID, package: item.PkgName,
             installed: item.InstalledVersion, severity: item.Severity,
@@ -57,7 +57,7 @@ export async function scanFindings(
 export function matchedWaivers(findings, policy, gate) {
     if (gate.SchemaVersion !== 2 || !Array.isArray(gate.Results) ||
         !gate.Results.some(result => result.Packages?.length)) {
-        throw new Error('Waiver evaluation did not cover any package');
+        throw new Error('CI-SCAN-007: Waiver evaluation did not cover any package');
     }
     const key = item => JSON.stringify([item.id, item.package, item.installed, item.target,
         item.platform, item.path, item.purl]);
@@ -69,12 +69,12 @@ export function matchedWaivers(findings, policy, gate) {
             const entries = policy.filter(entry => entry.statement === item.Statement &&
                 entry.id === finding?.VulnerabilityID);
             if (item.Status !== 'ignored' || item.Type !== 'vulnerability' || entries.length !== 1) {
-                throw new Error('Unexpected Trivy waiver result; each advisory statement must be unique');
+                throw new Error('CI-SCAN-008: Unexpected Trivy waiver result; each advisory statement must be unique');
             }
             const matched = original.get(key({ id: finding.VulnerabilityID, package: finding.PkgName,
                 installed: finding.InstalledVersion, target: result.Target, platform: result.Type,
                 path: finding.PkgPath, purl: finding.PkgIdentifier?.PURL }));
-            if (!matched) throw new Error('Waived finding was absent from the complete scan');
+            if (!matched) throw new Error('CI-SCAN-009: Waived finding was absent from the complete scan');
             waived.set(matched, entries[0]);
         }
     }
@@ -83,12 +83,12 @@ export function matchedWaivers(findings, policy, gate) {
 
 export async function activeWaivers(directory, findings) {
     const policy = JSON.parse(await readFile(join(directory, 'policy.json'), 'utf8'));
-    if (!Array.isArray(policy)) throw new Error('Invalid waiver metadata');
+    if (!Array.isArray(policy)) throw new Error('CI-SCAN-010: Invalid waiver metadata');
     if (!policy.length) return new Map();
     for (const entry of policy) {
         const duration = Date.parse(entry.expired_at) - Date.now();
         if (!entry.id || !entry.statement?.trim() || !(entry.paths?.length || entry.purls?.length)
-            || !(duration > 0 && duration <= 30 * 86400000)) throw new Error('Invalid or expired waiver');
+            || !(duration > 0 && duration <= 30 * 86400000)) throw new Error('CI-SCAN-011: Invalid or expired waiver');
     }
     const gate = JSON.parse(await readFile(join(directory, 'gate.json'), 'utf8'));
     return matchedWaivers(findings, policy, gate);
@@ -99,18 +99,18 @@ export async function releasedFix(finding) {
     if (finding.platform === 'npm') {
         if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i.test(finding.package) ||
             !versionPattern.test(finding.installed)) {
-            throw new Error(`The released fix for ${finding.id} needs verification against its upstream`);
+            throw new Error(`CI-SCAN-012: The released fix for ${finding.id} needs verification against its upstream`);
         }
         const versions = finding.fixed.split(',').map(version => version.trim());
         if (!versions.every(version => versionPattern.test(version))) {
-            throw new Error(`Unsupported fix version for ${finding.id}`);
+            throw new Error(`CI-SCAN-013: Unsupported fix version for ${finding.id}`);
         }
         const url = `https://registry.npmjs.org/${encodeURIComponent(finding.package)}`;
         const response = await fetch(url, {
             headers: { 'User-Agent': 'yrmuq CI vulnerability reporting' },
             signal: AbortSignal.timeout(15000),
         });
-        if (!response.ok) throw new Error(`registry.npmjs.org returned ${response.status} for ${finding.package}`);
+        if (!response.ok) throw new Error(`CI-SCAN-014: registry.npmjs.org returned ${response.status} for ${finding.package}`);
         const published = (await response.json()).versions ?? {};
         for (const version of versions.sort(order)) {
             if (order(version, finding.installed) > 0 && Object.hasOwn(published, version)) {
@@ -123,11 +123,11 @@ export async function releasedFix(finding) {
     if (
         !/^[a-zA-Z0-9_-]+$/.test(finding.package) ||
         !versionPattern.test(finding.installed)) {
-        throw new Error(`The released fix for ${finding.id} needs verification against its upstream`);
+        throw new Error(`CI-SCAN-012: The released fix for ${finding.id} needs verification against its upstream`);
     }
     const versions = finding.fixed.split(',').map(version => version.trim());
     if (!versions.every(version => versionPattern.test(version))) {
-        throw new Error(`Unsupported fix version for ${finding.id}`);
+        throw new Error(`CI-SCAN-013: Unsupported fix version for ${finding.id}`);
     }
     for (const version of versions.sort(order)) {
         if (order(version, finding.installed) <= 0) continue;
@@ -137,7 +137,7 @@ export async function releasedFix(finding) {
             signal: AbortSignal.timeout(15000),
         });
         if (response.status === 404) continue;
-        if (!response.ok) throw new Error(`crates.io returned ${response.status} for ${finding.package}`);
+        if (!response.ok) throw new Error(`CI-SCAN-015: crates.io returned ${response.status} for ${finding.package}`);
         const crate = (await response.json()).version;
         if (crate?.num === version && crate.crate === finding.package && crate.yanked === false) {
             return version;
@@ -185,7 +185,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         await writeFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`, { flag: 'a' });
     }
     if (output) await writeFile(output, JSON.stringify(checked));
-    if (checked.some(item => item.error && ['HIGH', 'CRITICAL'].includes(item.severity))) throw new Error('The fix verification is incomplete');
+    if (checked.some(item => item.error && ['HIGH', 'CRITICAL'].includes(item.severity))) throw new Error('CI-SCAN-016: The fix verification is incomplete');
     const blocked = blocking.filter(item => !item.waiver).filter(item => {
         if (mode !== 'weekly' || !breakingOnly(item)) return true;
         const message = 'Manual Renovate PR required for ' + item.id + ' (' + item.package + ')';
@@ -193,6 +193,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         return false;
     });
     if (mode !== 'report' && blocked.length) {
-        throw new Error('The release has HIGH/CRITICAL vulnerabilities with released fixes');
+        throw new Error('CI-SCAN-017: The release has HIGH/CRITICAL vulnerabilities with released fixes');
     }
 }

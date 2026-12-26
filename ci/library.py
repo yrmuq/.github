@@ -9,7 +9,7 @@ from release import development_version, write_versions
 
 
 def prepare(p, mode):
-    require(p['profile'] == 'library' and p['ecosystem'] == 'npm', 'Expected npm library')
+    require(p['profile'] == 'library' and p['ecosystem'] == 'npm', 'CI-LIBRARY-001: Expected npm library')
     if mode == 'plan':
         output(version=development_version())
         return
@@ -21,7 +21,7 @@ def prepare(p, mode):
         for name, target in zip(p['assets'], targets, strict=True):
             Path('dist', name).rename(Path('dist', target))
     else:
-        raise ValueError('Unknown development step')
+        raise ValueError('CI-LIBRARY-002: Unknown development step')
 
 
 if __name__ == '__main__':

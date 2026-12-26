@@ -63,7 +63,7 @@ def publish(p, revision):
     spec = p['docker']['companion']
     draft = draft_state()
     version = os.environ['DEV_VERSION']
-    require(version == development_version(), 'Development base changed')
+    require(version == development_version(), 'CI-COMPANION-001: Development base changed')
     name = filename(spec,version)
     fresh_image = os.environ['IMAGE_BUILT'] == 'true'
     fresh_client = os.environ['CLIENT_BUILT'] == 'true'
@@ -72,14 +72,14 @@ def publish(p, revision):
         meta.update(image=sha, images=json.loads((dist/'images.json').read_text()))
     if fresh_client:
         meta.update(client=sha, assets={name:digest(dist/name)})
-    require(set(meta) == {'image','images','client','assets'}, 'Missing verified component')
-    require(set(meta['assets']) == {name}, 'Unexpected companion')
+    require(set(meta) == {'image','images','client','assets'}, 'CI-COMPANION-002: Missing verified component')
+    require(set(meta['assets']) == {name}, 'CI-COMPANION-003: Unexpected companion')
     for key in ('image','client'):
-        require(re.fullmatch('[a-f0-9]{40}',meta[key]), 'Invalid component revision')
+        require(re.fullmatch('[a-f0-9]{40}',meta[key]), 'CI-COMPANION-004: Invalid component revision')
         git('merge-base','--is-ancestor',meta[key],sha)
     for image, refs in meta['images'].items():
-        require(manifests(image,'dev') == sorted(refs), 'Dev image changed')
-    require(api('git/ref/heads/dev')['object']['sha'] == sha,'Superseded build')
+        require(manifests(image,'dev') == sorted(refs), 'CI-COMPANION-005: Dev image changed')
+    require(api('git/ref/heads/dev')['object']['sha'] == sha,'CI-COMPANION-006: Superseded build')
     meta.update(source=sha,shared=revision,version=version,run=os.environ['GITHUB_RUN_ID'])
     data = dict(tag_name='dev',draft=True,prerelease=False,name=p['name']+' '+version,
                 target_commitish=sha,body=json.dumps(meta,sort_keys=True))

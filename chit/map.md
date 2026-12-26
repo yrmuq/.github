@@ -22,5 +22,5 @@
 - `ci/development.py` — numbers opt-in desktop and npm drafts, injects build versions and renames files after package checks.
 - `desktop/compose.yaml` — multi-platform image pins for AppImage launch tests.
 - `ci/library.py` — injects npm development versions in the build checkout and names draft archives.
-- `docs/errors.md` — Docker validation, development, release and cancellation errors.
+- `docs/errors.md` — permanent error codes for shared workflows and distribution checks.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.

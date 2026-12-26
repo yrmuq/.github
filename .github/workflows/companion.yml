@@ -49,7 +49,7 @@ jobs:
           from release import write_versions
           c = read()['docker']['companion']
           tag = os.environ['TAG']
-          require(re.fullmatch(r'dev|v[0-9]+[.][0-9]+[.][0-9]+|[0-9]+[.][0-9]+[.][0-9]+-dev[.][1-9][0-9]*',tag), 'Invalid tag')
+          require(re.fullmatch(r'dev|v[0-9]+[.][0-9]+[.][0-9]+|[0-9]+[.][0-9]+[.][0-9]+-dev[.][1-9][0-9]*',tag), 'CI-COMPANION-007: Invalid tag')
           if '-dev.' in tag:
               write_versions(read(), tag)
           output(name=filename(c,tag),format=c['format'],certificate=c.get('certificate',''))

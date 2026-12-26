@@ -27,12 +27,12 @@ def releases():
 
 def draft_state():
     drafts = [r for r in releases() if r['tag_name'] == 'dev']
-    require(len(drafts) <= 1 and all(r['draft'] for r in drafts), 'Ambiguous dev release')
+    require(len(drafts) <= 1 and all(r['draft'] for r in drafts), 'CI-ASSETS-001: Ambiguous dev release')
     return drafts[0] if drafts else None
 
 
 def digest(path):
-    require(path.is_file() and not path.is_symlink() and path.stat().st_size, f'Invalid asset {path}')
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size, f'CI-ASSETS-002: Invalid asset {path}')
     with path.open('rb') as f:
         return 'sha256:' + hashlib.file_digest(f, 'sha256').hexdigest()
 
@@ -42,7 +42,7 @@ def digests(release):
 
 
 def dev_names(p, version):
-    require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*', version), 'Invalid development version')
+    require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*', version), 'CI-ASSETS-003: Invalid development version')
     result = []
     for name in p['assets']:
         suffix = '.tar.gz' if name.endswith('.tar.gz') else Path(name).suffix
@@ -51,16 +51,16 @@ def dev_names(p, version):
 
 
 def desktop_asset(p, fmt, version=''):
-    require(fmt in ('appimage', 'flatpak'), 'Unknown desktop format')
+    require(fmt in ('appimage', 'flatpak'), 'CI-ASSETS-004: Unknown desktop format')
     if version:
-        require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*', version), 'Invalid desktop version')
+        require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*', version), 'CI-ASSETS-005: Invalid desktop version')
     base = p['name'] + ('-' + version if version else '')
     return base + '-x86_64.' + ('AppImage' if fmt == 'appimage' else 'flatpak')
 
 
 def files(p, stable=False):
     if p['profile']=='android':
-        require(stable, 'Use Android draft publishing')
+        require(stable, 'CI-ASSETS-006: Use Android draft publishing')
         names=[p['name']+'-'+Path('VERSION').read_text().strip()+'.apk']
     elif p['profile'] != 'desktop':
         names = p['assets']
@@ -75,7 +75,7 @@ def files(p, stable=False):
             base = f"{p['name']}-{arch}."
             names.extend([base + 'AppImage', base + 'flatpak', base + 'AppImage.zsync'])
         names.append(p['name']+'.flatpakref')
-    require(names and all(Path(n).name == n and not n.startswith('-') for n in names), 'Asset names')
+    require(names and all(Path(n).name == n and not n.startswith('-') for n in names), 'CI-ASSETS-007: Asset names')
     return {n:digest(dist/n) for n in names}
 
 
@@ -83,7 +83,7 @@ def upload(release, expected):
     rid = release['id']
     tag = release['tag_name']
     current = api(f'releases/{rid}')
-    require(current['draft'] and current['tag_name'] == tag, 'Release changed')
+    require(current['draft'] and current['tag_name'] == tag, 'CI-ASSETS-008: Release changed')
     old = digests(current)
     for name, value in expected.items():
         if old.get(name) != value:
@@ -92,7 +92,7 @@ def upload(release, expected):
         if a['name'] not in expected:
             api(f"releases/assets/{a['id']}", 'DELETE')
     actual = api(f'releases/{rid}')
-    require(digests(actual) == expected and actual['draft'], 'GitHub asset digest mismatch')
+    require(digests(actual) == expected and actual['draft'], 'CI-ASSETS-009: GitHub asset digest mismatch')
     print(actual['html_url'])
 
 

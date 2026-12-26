@@ -39,6 +39,7 @@ if [ "$session" = wayland ]; then
             i=$((i + 1))
             if [ "$i" -ge 60 ] || ! kill -0 "$compositor_pid" 2>/dev/null; then
                 cat "$gui_test_dir/compositor.log" >&2
+                echo "CI-DESKTOP-001: No Wayland socket" >&2
                 exit 1
             fi
             sleep 0.25
@@ -54,6 +55,7 @@ if [ "$session" = wayland ]; then
             i=$((i + 1))
             if [ "$i" -ge 60 ] || ! kill -0 "$compositor_pid" 2>/dev/null; then
                 cat "$gui_test_dir/compositor.log" >&2
+                echo "CI-DESKTOP-001: No Wayland socket" >&2
                 exit 1
             fi
             sleep 0.25
@@ -93,6 +95,7 @@ while kill -0 "$app_pid" 2>/dev/null && [ "$i" -lt 100 ]; do
     i=$((i + 1))
     sleep 0.25
 done
+echo "CI-DESKTOP-003: Native launch failed" >&2
 cat "$gui_test_dir/app.log" >&2
 if ! kill -0 "$app_pid" 2>/dev/null; then
     status=0
@@ -100,5 +103,5 @@ if ! kill -0 "$app_pid" 2>/dev/null; then
     app_pid=
     case "$status" in 134|139) exit "$status" ;; esac
 fi
-echo "$format did not render on $session" >&2
+echo "CI-DESKTOP-002: $format did not render on $session" >&2
 exit 1

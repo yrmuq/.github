@@ -6,7 +6,7 @@ import { scanFindings } from './report.mjs';
 
 const repository = process.env.GITHUB_REPOSITORY;
 const merge = process.argv[2];
-if (!/^[0-9a-f]{40}$/.test(merge)) throw new Error('Expected the merge source SHA');
+if (!/^[0-9a-f]{40}$/.test(merge)) throw new Error('CI-SCAN-001: Expected the merge source SHA');
 const run = (program, ...args) => execFileSync(program, args, { encoding: 'utf8' }).trim();
 const dev = process.argv[3] === 'first' ? merge : run('git', 'rev-parse', `${merge}^2`);
 const lockfiles = /(?:^|\/)(?:Cargo\.lock|go\.sum|package-lock\.json|yarn\.lock|poetry\.lock|requirements\.txt)$/;
@@ -17,7 +17,7 @@ const mergedAt = Date.parse(run('git', 'show', '-s', '--format=%cI', merge));
 const scan = JSON.parse(listing).workflow_runs.find(item => item.head_sha === dev &&
     item.conclusion === 'success' && Date.parse(item.updated_at) <= mergedAt &&
     item.display_title === `Trivy pre-merge ${dev}`);
-if (!scan) throw new Error(`Missing a successful pre-merge Trivy run on ${dev}`);
+if (!scan) throw new Error(`CI-SCAN-002: Missing a successful pre-merge Trivy run on ${dev}`);
 const report = mkdtempSync(join(tmpdir(), 'ci-premerge-'));
 try {
     run('gh', 'run', 'download', String(scan.id), '--name', 'trivy-report', '--dir', report);

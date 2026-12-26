@@ -23,7 +23,7 @@ event = os.getenv('GITHUB_EVENT_NAME')
 def development_base():
     published = any(not r['draft'] and not r['prerelease'] for r in releases())
     tag = api('releases/latest')['tag_name'] if published else 'v0.0.0'
-    require(VERSION.fullmatch(tag), 'Invalid stable version')
+    require(VERSION.fullmatch(tag), 'CI-PUBLISH-001: Invalid stable version')
     return tag[1:]
 
 
@@ -32,7 +32,7 @@ def development_version():
     # Only count program commits on dev. Sync merges and maintenance reuse the number.
     count = int(git('rev-list', '--count', '--first-parent', '--no-merges',
                     'origin/main..HEAD', '--', *PROGRAM_PATHS))
-    require(count > 0, 'No development commits')
+    require(count > 0, 'CI-PUBLISH-002: No development commits')
     return f'{base}-dev.{count}'
 
 
@@ -58,7 +58,7 @@ def npm_versions(p):
 def allocate(last, mode, occupied):
     valid = [tuple(map(int,m.groups())) for t in occupied if (m:=VERSION.fullmatch(t.split('/')[-1]))]
     if not last:
-        require(not valid,'Ambiguous prior version history')
+        require(not valid,'CI-PUBLISH-003: Ambiguous prior version history')
         return 'v0.1.0'
     major, minor, patch = map(int, VERSION.fullmatch(last).groups())
     if mode in ('patch','weekly'):
@@ -66,22 +66,22 @@ def allocate(last, mode, occupied):
     elif mode=='major':
         v = (major+1,0,0)
     else:
-        require(mode=='minor','Unknown release mode')
+        require(mode=='minor','CI-PUBLISH-004: Unknown release mode')
         v = (major,minor+1,0)
-    require(v not in valid, 'Version occupied')
+    require(v not in valid, 'CI-PUBLISH-005: Version occupied')
     return 'v%d.%d.%d' % v
 
 
 def update_metainfo(text, app_id, value):
     root = ET.fromstring(text)
-    require(root.tag == 'component' and root.findtext('id') == app_id, 'Wrong Flatpak identity')
+    require(root.tag == 'component' and root.findtext('id') == app_id, 'CI-PUBLISH-006: Wrong Flatpak identity')
     require(len(root.findall('releases')) == 1 and text.count('<releases>') == 1,
-            'Missing or ambiguous Flatpak release history')
+            'CI-PUBLISH-007: Missing or ambiguous Flatpak release history')
     prior = [item.get('version') for item in root.findall('releases/release')]
-    require(re.fullmatch(r'\d+\.\d+\.\d+(?:-dev\.[1-9]\d*)?', value), 'Invalid application version')
+    require(re.fullmatch(r'\d+\.\d+\.\d+(?:-dev\.[1-9]\d*)?', value), 'CI-PUBLISH-008: Invalid application version')
     if prior and value == prior[0]:
         return text
-    require(value not in prior, 'Duplicate Flatpak version')
+    require(value not in prior, 'CI-PUBLISH-009: Duplicate Flatpak version')
     return text.replace('<releases>', f'<releases>\n    <release version="{value}"/>', 1)
 
 
@@ -99,18 +99,18 @@ def write_versions(p, value):
                 key=re.escape(manifest['package']['name'])
                 prefix=r'\[package\]\n(?:[^\[]*?\n)?' if f.suffix=='.toml' else r'\[\[package\]\]\nname = "'+key+r'"\n'
                 text,count=re.subn('('+prefix+r'version = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
-                require(count==1,'Version field missing or ambiguous: '+path)
+                require(count==1,'CI-PUBLISH-010: Version field missing or ambiguous: '+path)
             else:
                 members=manifest.get('workspace',{}).get('members',[])
-                require(members,'Version field missing or ambiguous: '+path)
+                require(members,'CI-PUBLISH-010: Version field missing or ambiguous: '+path)
                 if f.suffix=='.toml':
                     text,count=re.subn(r'(\[workspace\.package\]\n(?:[^\[]*?\n)?version = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
-                    require(count==1,'Version field missing or ambiguous: '+path)
+                    require(count==1,'CI-PUBLISH-010: Version field missing or ambiguous: '+path)
                 else:
                     names=[tomllib.loads((f.parent/member/'Cargo.toml').read_text())['package']['name'] for member in members]
                     for name in names:
                         text,count=re.subn(r'(\[\[package\]\]\nname = "'+re.escape(name)+r'"\nversion = ")[^"]+(")',r'\g<1>'+value+r'\2',text)
-                        require(count==1,'Version field missing or ambiguous: '+path)
+                        require(count==1,'CI-PUBLISH-010: Version field missing or ambiguous: '+path)
         elif f.name in ('package.json','package-lock.json'):
             metadata=json.loads(text)
             metadata['version']=value
@@ -118,7 +118,7 @@ def write_versions(p, value):
                 metadata['packages']['']['version']=value
             text=json.dumps(metadata,indent=2,ensure_ascii=False)+'\n'
         else:
-            raise ValueError('Unsupported version field '+path)
+            raise ValueError('CI-PUBLISH-011: Unsupported version field '+path)
         f.write_text(text)
 
 
@@ -175,7 +175,7 @@ def write_draft(state):
     saved=api(f"releases/{state['id']}",'PATCH',dict(tag_name=state['tag'],
               target_commitish=state['commit'],draft=True,body=json.dumps(state,sort_keys=True)))
     require(saved['draft'] and saved['id']==state['id'] and saved['target_commitish']==state['commit']
-            and draft_state(saved)==state,'GitHub did not preserve the reservation')
+            and draft_state(saved)==state,'CI-PUBLISH-012: GitHub did not preserve the reservation')
     return saved
 
 
@@ -184,7 +184,7 @@ def save(state, **changes):
     rid=state['id']
     current=api(f'releases/{rid}')
     require(current['draft'] and current['tag_name']==state['tag'] and
-            current['target_commitish']==state['commit'],'Reservation changed')
+            current['target_commitish']==state['commit'],'CI-PUBLISH-013: Reservation changed')
     write_draft(state)
 
 
@@ -201,7 +201,7 @@ def restore_untagged(r):
             and s['mode']==mode and s['source']==source==git('rev-parse','origin/main')
             and s['ref']==ref and s['commit']==r['target_commitish']==git('rev-parse',ref+'^{commit}')
             and git('show','-s','--format=%P',s['commit'])==source
-            and api(f"releases/{r['id']}")==r,'Unverified untagged reservation')
+            and api(f"releases/{r['id']}")==r,'CI-PUBLISH-014: Unverified untagged reservation')
     s['revision']=git('-C',str(ROOT),'rev-parse','HEAD')
     return write_draft(s)
 
@@ -224,7 +224,7 @@ def prepare(p):
     global mode
     if event=='schedule':
         mode='weekly'
-    require(mode in ('major','minor','patch','weekly') and (event=='schedule')==(mode=='weekly'),'Invalid mode')
+    require(mode in ('major','minor','patch','weekly') and (event=='schedule')==(mode=='weekly'),'CI-PUBLISH-015: Invalid mode')
     records=releases()
     pending=[r for r in records if r['draft'] and r['tag_name']!='dev']
     tags=git('tag','--list').splitlines()
@@ -233,7 +233,7 @@ def prepare(p):
             pending[0]=restore_untagged(pending[0])
         if event=='schedule' and not any((draft_state(r) or {}).get('run')==os.getenv('GITHUB_RUN_ID') for r in pending):
             return print('::notice::Unfinished reservation')
-        require(len(pending)==1,'Ambiguous reservations')
+        require(len(pending)==1,'CI-PUBLISH-016: Ambiguous reservations')
         state=draft_state(pending[0])
         require(state and state['run']==os.environ['GITHUB_RUN_ID'] and
                 state['mode']==mode and state['source']==source and
@@ -241,9 +241,9 @@ def prepare(p):
                 VERSION.fullmatch(state['tag']) and
                 git('show','-s','--format=%P',state['commit'])==source and
                 state['id']==pending[0]['id'] and state['commit']==pending[0]['target_commitish']
-                and git('rev-parse',state['ref']+'^{commit}')==state['commit'],'Retry the original run')
+                and git('rev-parse',state['ref']+'^{commit}')==state['commit'],'CI-PUBLISH-017: Retry the original run')
     else:
-        require(git('rev-parse','origin/main')==source,'Source changed')
+        require(git('rev-parse','origin/main')==source,'CI-PUBLISH-018: Source changed')
         published=[r for r in records if not r['draft'] and not r['prerelease']]
         last=api('releases/latest')['tag_name'] if published else None
         if last:
@@ -258,14 +258,14 @@ def prepare(p):
         else:
             parents=git('show','-s','--format=%P',source).split()
             if last or len(parents)==2:
-                require(len(parents)==2 and git('rev-parse',source+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'Unexpected merge')
+                require(len(parents)==2 and git('rev-parse',source+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'CI-PUBLISH-019: Unexpected merge')
                 check_premerge(p)
             else:
-                require(git('rev-parse','origin/dev')==source,'Unexpected first release')
+                require(git('rev-parse','origin/dev')==source,'CI-PUBLISH-020: Unexpected first release')
                 check_premerge(p, first=True)
         tag=allocate(last,mode,tags+[r['tag_name'] for r in records]+npm_versions(p))
         if mode=='patch' and last and os.environ.get('FIXES_ONLY')!='true':
-            require(owner_patch(p,last,tag),'Explicit fixes-only confirmation required')
+            require(owner_patch(p,last,tag),'CI-PUBLISH-021: Explicit fixes-only confirmation required')
             print(f'::notice::Owner-approved signing key transition {last} to {tag}')
         update(p,tag[1:])
         commit=git('rev-parse','HEAD')
@@ -285,7 +285,7 @@ def record():
     s=draft_state(r)
     require(s and s['run']==os.environ['GITHUB_RUN_ID'] and s['id']==r['id']==int(os.environ['RID'])
             and s['commit']==os.environ['COMMIT']
-            and s['commit']==r['target_commitish'] and s['source']==source and r['draft'],'Wrong reservation')
+            and s['commit']==r['target_commitish'] and s['source']==source and r['draft'],'CI-PUBLISH-022: Wrong reservation')
     return s
 
 
@@ -294,13 +294,13 @@ def stage(p):
     if not live['draft']:
         require(p['profile']=='docker', 'CI-RELEASE-005: Retry only the unfinished publication step')
         require(live['id']==int(os.environ['RID']) and live['target_commitish']==os.environ['COMMIT']
-                and VERSION.fullmatch(live['tag_name']), 'Published release changed')
+                and VERSION.fullmatch(live['tag_name']), 'CI-PUBLISH-023: Published release changed')
         s=dict(id=live['id'],tag=live['tag_name'])
     else:
         s=record()
     expected={'images.json':digest(dist/'images.json')} if p['profile']=='docker' else files(p,True)
     if p['profile']=='android':
-        require(list(expected.values())==[os.environ['TESTED']], 'APK differs from tested file')
+        require(list(expected.values())==[os.environ['TESTED']], 'CI-PUBLISH-024: APK differs from tested file')
     if 'companion' in p.get('docker',{}):
         from companion import filename
         name=filename(p['docker']['companion'],s['tag'])
@@ -313,7 +313,7 @@ def stage(p):
         Path(os.environ['RUNNER_TEMP'],'transaction.json').write_text(json.dumps(s,sort_keys=True))
         return
     if s.get('deployed') or s.get('deploying'):
-        require(s['assets']==expected,'Previously deployed bytes differ')
+        require(s['assets']==expected,'CI-PUBLISH-025: Previously deployed bytes differ')
     upload(api(f"releases/{s['id']}"),expected)
     save(s,assets=expected)
     Path(os.environ['RUNNER_TEMP'],'transaction.json').write_text(json.dumps(s,sort_keys=True))
@@ -328,7 +328,7 @@ def verified_version(s):
         if any(x['conclusion']=='success' for x in valid):
             return
         time.sleep(5)
-    raise RuntimeError('No successful version verification')
+    raise RuntimeError('CI-PUBLISH-026: No successful version verification')
 
 
 def complete(p, live):
@@ -336,7 +336,7 @@ def complete(p, live):
     tag=live['tag_name']
     require(not live['draft'] and live['id']==int(os.environ['RID']) and
             live['target_commitish']==commit and api('git/ref/tags/'+tag)['object']['sha']==commit,
-            'Published transaction changed')
+            'CI-PUBLISH-027: Published transaction changed')
     cleanup(commit)
     if p['profile']=='desktop':
         runs=api('actions/workflows/verify-packages.yml/runs?event=workflow_dispatch')['workflow_runs']
@@ -352,24 +352,24 @@ def publish(p):
     s=record()
     r=api(f"releases/{s['id']}")
     if p['profile']=='desktop':
-        require(s.get('deployed'),'Verify Flatpak deployment first')
-    require(digests(r)==s['assets'],'Release asset mismatch')
+        require(s.get('deployed'),'CI-PUBLISH-028: Verify Flatpak deployment first')
+    require(digests(r)==s['assets'],'CI-PUBLISH-029: Release asset mismatch')
     tag=s['tag']
     head=api('git/ref/heads/main')['object']['sha']
-    require(head in (source,s['commit']),'main moved; reconcile before publication')
+    require(head in (source,s['commit']),'CI-PUBLISH-030: main moved; reconcile before publication')
     if head!=s['commit']:
         verified_version(s)
         token=os.getenv('PUSH_TOKEN')
-        require(token,'No verified version push identity')
+        require(token,'CI-PUBLISH-031: No verified version push identity')
         sp.run(['git','-c','http.https://github.com/.extraheader=','-c','credential.helper=!gh auth git-credential',
                 'push','origin',s['commit']+':refs/heads/main'],env=dict(os.environ,GH_TOKEN=token),check=True)
-    require(api('git/ref/heads/main')['object']['sha']==s['commit'],'Version commit mismatch')
+    require(api('git/ref/heads/main')['object']['sha']==s['commit'],'CI-PUBLISH-032: Version commit mismatch')
     notes='### Changed\n\n- Updated dependencies and security fixes.' if s['mode']=='weekly' else '### Changed\n\n- Updated the stable distribution.'
     api(f"releases/{s['id']}",'PATCH',dict(tag_name=tag,target_commitish=s['commit'],
         draft=False,prerelease=False,make_latest='true',body=notes))
     live=api('releases/latest')
     require(live['id']==s['id'] and digests(live)==s['assets'] and
-            api('git/ref/tags/'+tag)['object']['sha']==s['commit'],'Check published tag and assets')
+            api('git/ref/tags/'+tag)['object']['sha']==s['commit'],'CI-PUBLISH-033: Check published tag and assets')
     complete(p,live)
 
 

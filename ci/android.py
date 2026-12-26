@@ -12,7 +12,7 @@ from project import ROOT, changed, git, output, read, require
 
 
 def version(base, previous, different):
-    require(re.fullmatch(r'\d+\.\d+\.\d+', base), 'Invalid base')
+    require(re.fullmatch(r'\d+\.\d+\.\d+', base), 'CI-ANDROID-001: Invalid base')
     match = re.fullmatch(re.escape(base) + r'-dev\.(\d+)', previous)
     return base + '-dev.' + str(int(match[1]) + int(different) if match else 1)
 
@@ -21,16 +21,16 @@ def draft_state():
     drafts = [r for r in releases() if r['tag_name'] == 'dev']
     if not drafts:
         return None, {}
-    require(len(drafts) == 1 and drafts[0]['draft'], 'Unexpected dev release')
+    require(len(drafts) == 1 and drafts[0]['draft'], 'CI-ANDROID-002: Unexpected dev release')
     draft = drafts[0]
     info = json.loads(draft['body'])
     require(info['source'] == draft['target_commitish'] and re.fullmatch('[a-f0-9]{40}', info['source'])
-            and re.fullmatch(r'\d+\.\d+\.\d+-dev\.\d+', info['version']), 'Invalid draft metadata')
+            and re.fullmatch(r'\d+\.\d+\.\d+-dev\.\d+', info['version']), 'CI-ANDROID-003: Invalid draft metadata')
     return draft, info
 
 
 def plan(p):
-    require(p['profile'] == 'android' and os.environ['GITHUB_REF'] == 'refs/heads/dev', 'Wrong target')
+    require(p['profile'] == 'android' and os.environ['GITHUB_REF'] == 'refs/heads/dev', 'CI-ANDROID-004: Wrong target')
     sha = git('rev-parse', 'HEAD')
     if git('rev-parse','origin/dev') != sha:
         return
@@ -49,10 +49,10 @@ def plan(p):
         return print('Already verified',name)
     if draft:
         old = next(a for a in draft['assets'] if a['name']==p['name']+'-'+info['version']+'.apk')
-        require(old['digest']==info['assets'][old['name']], 'Previous APK mismatch')
+        require(old['digest']==info['assets'][old['name']], 'CI-ANDROID-005: Previous APK mismatch')
         with open('previous.apk','wb') as f:
             sp.run(['gh','api',f"repos/{repo}/releases/assets/{old['id']}",'-H','Accept: application/octet-stream'],stdout=f,check=True)
-        require(digest(Path('previous.apk'))==old['digest'], 'Download mismatch')
+        require(digest(Path('previous.apk'))==old['digest'], 'CI-ANDROID-006: Download mismatch')
     output(version=ver, revision=revision, previous=bool(draft))
 
 
@@ -63,10 +63,10 @@ def publish(p):
     if api('git/ref/heads/dev')['object']['sha']!=sha:
         return print('Superseded build')
     require(ver==version(development_base(),info.get('version',''),
-                         not draft or changed(info['source'],sha)), 'Draft moved')
+                         not draft or changed(info['source'],sha)), 'CI-ANDROID-007: Draft moved')
     name=p['name']+'-'+ver+'.apk'
     expected={name:digest(Path('dist',name))}
-    require(expected[name]==os.environ['TESTED'], 'APK differs from tested file')
+    require(expected[name]==os.environ['TESTED'], 'CI-ANDROID-008: APK differs from tested file')
     body=json.dumps(dict(source=sha,shared=git('-C',str(ROOT),'rev-parse','HEAD'),assets=expected,
                          version=ver,run=os.environ['GITHUB_RUN_ID']))
     data=dict(tag_name='dev',draft=True,prerelease=False,name=p['name']+' '+ver,target_commitish=sha,body=body)
@@ -74,7 +74,7 @@ def publish(p):
         draft=api('releases','POST',data)
     upload(draft,expected)
     result=api(f"releases/{draft['id']}",'PATCH',data)
-    require(result['draft'] and digests(result)==expected and result['target_commitish']==sha, 'Unverified draft')
+    require(result['draft'] and digests(result)==expected and result['target_commitish']==sha, 'CI-ANDROID-009: Unverified draft')
 
 
 if __name__=='__main__':

@@ -13,20 +13,20 @@ def prepare(p, mode):
     if p['profile'] == 'library':
         library.prepare(p, mode)
         return
-    require(p['profile'] == 'desktop' and p['desktop'].get('numbered_dev'), 'Unexpected dev version')
+    require(p['profile'] == 'desktop' and p['desktop'].get('numbered_dev'), 'CI-BUILD-001: Unexpected dev version')
     if mode == 'plan':
         output(version=development_version())
         return
     version = os.environ['DEV_VERSION']
     fmt = os.environ['FORMAT']
     target = desktop_asset(p, fmt, version)
-    require(os.environ['ARCH'] == 'x86_64' and os.environ['CHANNEL'] == 'test', 'Expected a dev build')
+    require(os.environ['ARCH'] == 'x86_64' and os.environ['CHANNEL'] == 'test', 'CI-BUILD-002: Expected a dev build')
     if mode == 'inject':
         write_versions(p, version)
     elif mode == 'rename':
         Path('dist', desktop_asset(p, fmt)).rename(Path('dist', target))
     else:
-        raise ValueError('Unknown development step')
+        raise ValueError('CI-BUILD-003: Unknown development step')
 
 
 if __name__ == '__main__':
