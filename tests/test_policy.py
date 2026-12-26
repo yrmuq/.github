@@ -39,7 +39,6 @@ class Policy(unittest.TestCase):
         with patch.object(assets,'releases',return_value=[release]), patch.object(assets,'api',return_value=release) as api:
             assets.cleanup('b'*40)
             api.assert_called_once_with('releases/11')
-        self.assertFalse(assets.reusable({}, release, 'f'*40))
 
     def test_stable_upgrade_and_native_test_use_desktop_title(self):
         p = dict(profile='desktop',desktop={'title':'tray-panel'},

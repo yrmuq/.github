@@ -1,4 +1,6 @@
 import hashlib
+import tempfile
+import zipfile
 import json
 import os
 from pathlib import Path
@@ -94,36 +96,67 @@ def upload(release, expected):
     print(actual['html_url'])
 
 
-def reusable(p, release, revision, fmt='appimage', version=''):
-    if not release or not release['draft'] or release['target_commitish'] != sha:
+def verified_run(previous, revision):
+    workflows = {item['path'].split('@')[0]: item['sha']
+                 for item in previous.get('referenced_workflows', [])}
+    return (previous['head_sha'] == sha and previous['head_branch'] == 'dev'
+            and previous['head_repository']['full_name'] == repo
+            and previous['event'] in ('push', 'workflow_dispatch')
+            and previous['conclusion'] == 'success'
+            and all(workflows.get('yrmuq/.github/.github/workflows/' + name + '.yml') == revision
+                    for name in ('dev-draft', 'packages', 'appimage-smoke')))
+
+
+def restore(item, name):
+    if item['expired'] or not item.get('digest'):
         return False
-    try:
-        info = json.loads(release['body'])
-        name = desktop_asset(p, fmt, version)
-        if (info['source'] != sha or info['shared'] != revision or info.get('version', '') != version
-                or info['assets'][name] != digests(release)[name]):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, 'package.zip')
+        with path.open('wb') as f:
+            sp.run(['gh', 'api', f"repos/{repo}/actions/artifacts/{int(item['id'])}/zip"],
+                   stdout=f, check=True)
+        if digest(path) != item['digest']:
             return False
-        previous = api(f"actions/runs/{int(info['run'])}")
-        return previous['head_sha'] == sha and previous['conclusion'] == 'success'
-    except (ValueError, KeyError, TypeError):
-        return False
+        with zipfile.ZipFile(path) as archive:
+            if archive.namelist() != [name]:
+                return False
+            data = archive.read(name)
+            if not data:
+                return False
+            dist.mkdir(exist_ok=True)
+            (dist / name).write_bytes(data)
+            return True
+
+
+def reuse(p, revision, version):
+    # Read-only jobs can inspect successful Actions runs but cannot see private drafts.
+    wanted = {f'package-x86_64-{fmt}': fmt for fmt in json.loads(os.environ['TARGETS'])}
+    reused = []
+    try:
+        runs = api(f'actions/workflows/dev.yml/runs?branch=dev&status=success&head_sha={sha}')
+        for previous in runs['workflow_runs']:
+            if not verified_run(previous, revision):
+                continue
+            items = api(f"actions/runs/{int(previous['id'])}/artifacts")['artifacts']
+            for item in items:
+                fmt = wanted.get(item['name'])
+                if fmt and restore(item, desktop_asset(p, fmt, version)):
+                    print(f"Reusing {fmt} from verified run {previous['id']}")
+                    reused.append(fmt)
+                    del wanted[item['name']]
+            if not wanted:
+                break
+    except (sp.CalledProcessError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+        print('::notice::Previous artifacts unavailable. Building missing formats.')
+    output(reused=json.dumps(reused))
 
 
 def dev(p, mode):
-    draft = draft_state()
     revision = git('-C', str(Path(__file__).resolve().parents[1]),'rev-parse','HEAD')
     version = os.getenv('DEV_VERSION', '')
     if mode == 'reuse':
-        fmt = os.environ.get('FORMAT', 'appimage')
-        if reusable(p, draft, revision, fmt, version):
-            name = desktop_asset(p, fmt, version)
-            item = next(a for a in draft['assets'] if a['name']==name)
-            dist.mkdir(exist_ok=True)
-            with (dist/name).open('wb') as f:
-                sp.run(['gh','api',f"repos/{repo}/releases/assets/{item['id']}",'-H','Accept: application/octet-stream'],stdout=f,check=True)
-            require(digest(dist/name)==item['digest'], 'Downloaded draft mismatch')
-            output(reuse='true')
-        return
+        return reuse(p, revision, version)
+    draft = draft_state()
     if version and p['profile'] != 'desktop':
         p = dict(p, assets=dev_names(p, version))
     expected = files(p)

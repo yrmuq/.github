@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
@@ -72,26 +73,40 @@ class Desktop(unittest.TestCase):
             with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
                 development.prepare(self.p, 'inject')
 
-    def test_reuse_requires_verified_format_source_and_version(self):
-        sha = 'a' * 40
-        name = assets.desktop_asset(self.p, 'flatpak', self.version)
-        value = 'sha256:' + 'b' * 64
-        info = dict(source=sha, shared='revision', version=self.version, run=12, assets={name:value})
-        draft = dict(draft=True, target_commitish=sha, body=json.dumps(info),
-                     assets=[dict(name=name, state='uploaded', digest=value)])
-        run = dict(conclusion='success', head_sha=sha)
-        with patch.object(assets, 'sha', sha), patch.object(assets, 'api', return_value=run):
-            def reuse(fmt='flatpak', revision='revision', version=self.version):
-                return assets.reusable(self.p, draft, revision, fmt, version)
-            self.assertTrue(reuse())
-            self.assertFalse(reuse(fmt='appimage'))
-            self.assertFalse(reuse(revision='new'))
-            self.assertFalse(reuse(version='1.2.3-dev.5'))
-            run['conclusion'] = 'failure'
-            self.assertFalse(reuse())
-            run['conclusion'] = 'success'
-            draft['assets'][0]['digest'] = 'different'
-            self.assertFalse(reuse())
+    def test_verified_run(self):
+        workflows = [dict(path=f'yrmuq/.github/.github/workflows/{name}.yml@main', sha='revision')
+                     for name in ('dev-draft', 'packages', 'appimage-smoke')]
+        run = dict(head_repository=dict(full_name='owner/app'), head_branch='dev', head_sha='source',
+                   event='push', conclusion='success', referenced_workflows=workflows)
+        with patch.object(assets, 'sha', 'source'), patch.object(assets, 'repo', 'owner/app'):
+            self.assertTrue(assets.verified_run(run, 'revision'))
+            self.assertFalse(assets.verified_run(run, 'new'))
+            for key, value in [('head_sha', 'other'), ('event', 'pull_request'), ('conclusion', 'failure'),
+                               ('head_repository', dict(full_name='other/app')), ('referenced_workflows', [])]:
+                self.assertFalse(assets.verified_run(dict(run, **{key: value}), 'revision'))
+
+    def test_reuse_only_matching_archives(self):
+        name = assets.desktop_asset(self.p, 'appimage', self.version)
+        package = Path('old.zip')
+        with zipfile.ZipFile(package, 'w') as archive:
+            archive.writestr(name, b'verified')
+        item = dict(name='package-x86_64-appimage', id=11, digest=assets.digest(package), expired=False)
+
+        def download(*args, stdout, **kwargs):
+            stdout.write(package.read_bytes())
+
+        with patch.object(assets.sp, 'run', side_effect=download):
+            self.assertFalse(assets.restore(item, 'other.AppImage'))
+            self.assertFalse(assets.restore(dict(item, digest='invalid'), name))
+            self.assertFalse(assets.restore(dict(item, expired=True), name))
+            with patch.object(assets, 'verified_run', return_value=True), \
+                 patch.object(assets, 'api', side_effect=[dict(workflow_runs=[dict(id=12)]),
+                                                         dict(artifacts=[item])]), \
+                 patch.dict(os.environ, TARGETS='["appimage","flatpak"]'), \
+                 patch.object(assets, 'output') as output:
+                assets.reuse(self.p, 'revision', self.version)
+                output.assert_called_once_with(reused='["appimage"]')
+                self.assertEqual(Path('dist', name).read_bytes(), b'verified')
 
     def test_images_and_cancellation(self):
         workflows = project.ROOT / '.github/workflows'
