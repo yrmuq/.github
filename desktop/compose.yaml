@@ -1,0 +1,6 @@
+# Renovate maintains the multi-platform images used for native launch checks.
+services:
+  ubuntu:
+    image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+  fedora:
+    image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c

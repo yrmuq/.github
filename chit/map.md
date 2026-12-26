@@ -19,5 +19,7 @@
 - `ci/companion.py` and the companion workflow select independent Docker and client builds, verify retained artifacts and isolate APK signing.
 - `ci/android.py` and the Android workflows plan universal dev APKs, sign in a clean job, check the exact signed package on an emulator and publish verified files.
 - `ci/android-dependencies.gradle` resolves the runtime and unit-test dependency graph for isolated Trivy scans. Android recovery checks published APKs on two fresh devices.
+- `ci/development.py` — numbers opt-in desktop and npm drafts, injects build versions and renames files after package checks.
+- `desktop/compose.yaml` — multi-platform image pins for AppImage launch tests.
 - `ci/library.py` — injects npm development versions in the build checkout and names draft archives.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.

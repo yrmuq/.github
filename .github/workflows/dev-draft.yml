@@ -14,7 +14,7 @@ jobs:
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-26.04
     outputs:
-      version: ${{ steps.library.outputs.version }}
+      version: ${{ steps.number.outputs.version }}
       revision: ${{ steps.plan.outputs.revision }}
       targets: ${{ steps.plan.outputs.targets }}
       profile: ${{ steps.plan.outputs.profile }}
@@ -38,11 +38,11 @@ jobs:
           MODE: dev
           FLATPAK: ${{ inputs.include_flatpak }}
         run: python3 shared-ci/ci/project.py plan
-      - id: library
-        if: steps.plan.outputs.targets != '[]' && steps.plan.outputs.profile == 'library' && steps.plan.outputs.ecosystem == 'npm'
+      - id: number
+        if: steps.plan.outputs.targets != '[]' && steps.plan.outputs.numbered == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 shared-ci/ci/library.py plan
+        run: python3 shared-ci/ci/development.py plan
   packages:
     needs: plan
     if: needs.plan.outputs.targets != '[]' && needs.plan.outputs.profile != 'docker'

@@ -85,6 +85,10 @@ def validate(p):
     if p['profile'] == 'desktop':
         require(set(p['formats']) == {'appimage','flatpak'}, 'Missing desktop format')
         d = p['desktop']
+        require(type(d.get('numbered_dev', False)) is bool, 'Invalid desktop dev option')
+        if d.get('numbered_dev'):
+            require(p['ecosystem'] == 'cargo' and {'Cargo.toml', 'Cargo.lock'} <= set(p['versions']),
+                    'Numbered desktop builds require Cargo version files')
         m = yaml(local(d['manifest']))
         require(m['app-id'] == p['id'], 'Flatpak identity')
         require(m['runtime'] != 'org.freedesktop.Platform' or
@@ -149,7 +153,10 @@ def plan(p):
             require(scan['schedule'] == [{'cron':'0 9 * * 5'}], 'Scan schedule')
     targets = p['formats']
     if os.getenv('MODE') == 'dev':
-        if not changed('origin/main', 'HEAD') or not changed(git('merge-base','origin/main','HEAD'),'HEAD'):
+        if (profile == 'desktop' and os.getenv('GITHUB_REF') == 'refs/heads/dev'
+                and git('rev-parse', 'origin/dev') != git('rev-parse', 'HEAD')):
+            targets = []
+        elif not changed('origin/main', 'HEAD') or not changed(git('merge-base','origin/main','HEAD'),'HEAD'):
             targets = []
         elif profile == 'desktop' and os.getenv('FLATPAK') != 'true':
             targets = ['appimage']
@@ -157,7 +164,10 @@ def plan(p):
     for item in ['.github/project.yml'] + p['inputs']:
         fingerprint.update(item.encode() + b'\0')
         fingerprint.update(hashlib.sha256(local(item).read_bytes()).digest())
-    output(inputs=fingerprint.hexdigest(), profile=profile, revision=ref, targets=json.dumps(targets), name=p['name'],
+    numbered = (profile == 'desktop' and p['desktop'].get('numbered_dev', False)
+                or profile == 'library' and p['ecosystem'] == 'npm')
+    output(numbered=json.dumps(numbered), inputs=fingerprint.hexdigest(), profile=profile,
+           revision=ref, targets=json.dumps(targets), name=p['name'],
            architectures=json.dumps(p['architectures']), ecosystem=p['ecosystem'])
     return targets
 

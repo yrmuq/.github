@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 85
     concurrency:
       group: package-${{ inputs.mode }}-${{ github.ref }}-${{ matrix.arch }}-${{ matrix.format }}
-      cancel-in-progress: ${{ inputs.mode == 'check' }}
+      cancel-in-progress: ${{ inputs.mode == 'check' || inputs.mode == 'dev' }}
     env:
       DEV_VERSION: ${{ inputs.dev_version }}
       ARCH: ${{ matrix.arch }}
@@ -49,7 +49,7 @@ jobs:
           fi
           cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
       - id: previous
-        if: inputs.mode == 'dev' && matrix.format == 'appimage'
+        if: inputs.mode == 'dev' && steps.project.outputs.profile == 'desktop'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 shared-ci/ci/assets.py reuse
@@ -69,7 +69,7 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.format == 'flatpak'
+        if: steps.previous.outputs.reuse != 'true' && matrix.format == 'flatpak'
         with:
           path: |
             ~/.local/share/flatpak
@@ -88,15 +88,15 @@ jobs:
         run: sh shared-ci/desktop/setup.sh
       - if: steps.previous.outputs.reuse != 'true'
         run: |
-          if [ -n "$DEV_VERSION" ]; then python3 shared-ci/ci/library.py inject; fi
+          if [ -n "$DEV_VERSION" ]; then python3 shared-ci/ci/development.py inject; fi
           if [ "$FORMAT" != flatpak ]; then python3 shared-ci/ci/project.py run check; fi
           python3 shared-ci/ci/project.py run "$FORMAT"
-          if [ -n "$DEV_VERSION" ]; then python3 shared-ci/ci/library.py rename; fi
           case "$FORMAT" in
             appimage) sh shared-ci/desktop/inspect.sh "dist/$APP_NAME-$ARCH.AppImage" ;;
             flatpak)
               if [ "$CHANNEL" = test ]; then python3 shared-ci/ci/project.py run test; fi ;;
           esac
+          if [ -n "$DEV_VERSION" ]; then python3 shared-ci/ci/development.py rename; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.arch }}-${{ matrix.format }}
