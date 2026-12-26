@@ -11,4 +11,6 @@
 
 ## Compatibility Workarounds
 
+- Rebuild AppStream from the verified stable apps. Unchanged catalog commits can retain an obsolete signature after a key rotation. Keep this until Flatpak refreshes signatures for unchanged catalog data.
+
 - Include the reserved tag and target commit on every release draft update. GitHub has returned an `untagged-*` placeholder after a body-only update. Keep the explicit fields until GitHub reliably preserves both.

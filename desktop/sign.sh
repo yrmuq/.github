@@ -35,10 +35,14 @@ else
 fi
 if [ "$status" = 200 ]; then
     ostree --repo=flatpak-repo remote add --gpg-import="$prior_key" --set=gpg-verify-summary=true previous "$prior_url"
+    # Preserve the signed app chain and regenerate AppStream, which may still carry an old key.
+    refs=()
+    for arch in $(field 'architectures[]'); do refs+=("app/$app/$arch/stable"); done
+    test "${#refs[@]}" -gt 0
     pull_ok=false
     for wait_sec in 10 20 40 60; do
         if ostree --repo=flatpak-repo pull --mirror --localcache-repo=unsigned \
-                --max-outstanding-fetcher-requests=2 --network-retries=10 previous; then
+                --max-outstanding-fetcher-requests=2 --network-retries=10 previous "${refs[@]}"; then
             pull_ok=true
             break
         fi
