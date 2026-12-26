@@ -5,6 +5,7 @@
 - Verify Android signing against the existing public certificate because changing keys prevents in-place upgrades.
 - Keep version verification read-only. The publisher checks the private draft before dispatch because the verifier cannot read draft releases with its token.
 - Enable numbered desktop drafts only for migrated callers. Older update checks reject development suffixes.
+- Reuse desktop packages from successful Actions runs. Read-only build jobs cannot see the private draft.
 
 ## Compatibility Workarounds
 
