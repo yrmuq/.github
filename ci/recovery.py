@@ -62,6 +62,21 @@ def container_probe(record,variant):
 
 
 def probe(p,record,kind):
+    if kind=='apk':
+        name=p['name']+'-'+record['tag'][1:]+'.apk'
+        path=fetch(record,name,record['tag'])
+        app=p['id']
+        run('adb','install',str(path))
+        run('adb','logcat','-c')
+        run('adb','shell','am','start','-W','-n',app+'/'+app+p['android']['activity'])
+        run('sleep','6')
+        logs=run('adb','logcat','-b','crash','-d')
+        alive=sp.run(['adb','shell','pidof',app]).returncode==0
+        run('adb','uninstall',app)
+        if 'FATAL EXCEPTION:' in logs and ('Process: '+app+', PID:') in logs and not alive:
+            return 134
+        require(alive and not logs.strip(), 'Inconclusive startup')
+        return 0
     if kind=='docker':
         return container_probe(record,os.environ['IMAGE'])
     name=p['name']+'-x86_64.'+kind
@@ -82,7 +97,7 @@ def probe(p,record,kind):
 
 def confirm(p,tag):
     evidence=select(tag)
-    for kind in (['docker'] if p['profile']=='docker' else ['AppImage','flatpak']):
+    for kind in {'docker':['docker'],'android':['apk']}.get(p['profile'],['AppImage','flatpak']):
         code=probe(p,evidence['bad'],kind)
         if code not in (-6,-11,134,139):
             continue
@@ -98,7 +113,7 @@ def verified():
     a,b=os.environ['FIRST'],os.environ['SECOND']
     require(a and a==b,'Inconsistent evidence')
     data=json.loads(a)
-    require(data.pop('kind') in ('AppImage','flatpak','docker'),'Invalid format')
+    require(data.pop('kind') in ('AppImage','flatpak','docker','apk'),'Invalid format')
     require(data.pop('signal') in (-6,-11,134,139),'Unconfirmed failure')
     require(data==select(data['bad']['tag']),'Live release changed')
     return data
@@ -127,7 +142,7 @@ def withdraw(p):
         run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
         restore_images(bad,previous,json.loads(fetch(bad,'images.json','failed').read_text()),
                        json.loads(fetch(previous,'images.json','good').read_text()))
-    elif previous:
+    elif previous and p['profile']=='desktop':
         key=p['desktop']['key']
         for name in ('summary','summary.sig',key):
             run('curl','-fsSL','--retry','5',p['desktop']['url']+name,'-o',name)

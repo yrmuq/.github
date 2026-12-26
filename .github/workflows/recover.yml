@@ -3,6 +3,7 @@ on:
   workflow_call:
     inputs:
       action: {type: string, required: true}
+      android: {type: boolean, default: false}
       tag: {type: string}
       reservation: {type: string}
       commit: {type: string}
@@ -51,7 +52,12 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
-      - run: sh shared-ci/desktop/install.sh flatpak dbus-daemon
+      - if: "!inputs.android"
+        run: sh shared-ci/desktop/install.sh flatpak dbus-daemon
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: inputs.android
+      - if: inputs.android
+        run: bash shared-ci/ci/android-boot.sh
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,13 +80,19 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
-      - run: sh shared-ci/desktop/install.sh flatpak dbus-daemon
+      - if: "!inputs.android"
+        run: sh shared-ci/desktop/install.sh flatpak dbus-daemon
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: inputs.android
+      - if: inputs.android
+        run: bash shared-ci/ci/android-boot.sh
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: python3 shared-ci/ci/recovery.py probe
   restore:
+    if: "!inputs.android"
     needs: [first, second]
     runs-on: ubuntu-26.04
     env:
@@ -125,6 +137,9 @@ jobs:
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
   withdraw:
+    if: >-
+      always() && !cancelled() && needs.first.result == 'success' && needs.second.result == 'success' &&
+      (inputs.android || needs.deploy.result == 'success')
     needs: [first, second, restore, deploy]
     runs-on: ubuntu-26.04
     permissions: {contents: write}

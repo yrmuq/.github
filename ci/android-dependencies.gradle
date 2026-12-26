@@ -1,0 +1,25 @@
+gradle.projectsEvaluated {
+    rootProject.tasks.register('androidDependencyReport') {
+        doLast {
+            def modules = new TreeMap<String, Set<String>>()
+            rootProject.allprojects.each { project ->
+                project.configurations.findAll {
+                    it.canBeResolved && it.name in ['releaseRuntimeClasspath', 'devRuntimeClasspath', 'debugUnitTestRuntimeClasspath']
+                }.each { configuration ->
+                    configuration.resolvedConfiguration.rethrowFailure()
+                    configuration.incoming.resolutionResult.allComponents.each { component ->
+                        if (component.id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                            modules.computeIfAbsent(component.id.displayName) { new TreeSet<String>() }.add(configuration.name)
+                        }
+                    }
+                }
+            }
+            if (!modules.values().any { it.contains('releaseRuntimeClasspath') }) {
+                throw new GradleException('No Android runtime modules')
+            }
+            new File(System.getenv('RUNNER_TEMP'), 'gradle.lockfile').withWriter('UTF-8') { out ->
+                modules.each { id, scopes -> out.println(id + '=' + scopes.join(',')) }
+            }
+        }
+    }
+}

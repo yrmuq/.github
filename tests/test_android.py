@@ -34,3 +34,17 @@ class Android(unittest.TestCase):
         self.assertNotIn('project.py run',str(jobs['sign']))
         self.assertEqual(jobs['test']['needs'],'sign')
         self.assertNotIn('concurrency',jobs['sign'])
+
+    def test_android_security(self):
+        jobs=yaml('.github/workflows/trivy.yml')['jobs']
+        self.assertIn('androidDependencyReport',str(jobs['dependencies']))
+        self.assertIn('resolved/gradle.lockfile',str(jobs['scan']))
+        import recovery
+        from unittest.mock import patch
+        evidence=dict(bad={'tag':'v1.0.0'},prior={'tag':'v0.9.0'})
+        with patch.object(recovery,'select',return_value=evidence), patch.object(recovery,'output') as report:
+            with patch.object(recovery,'probe',side_effect=[134,0]):
+                recovery.confirm({'profile':'android'},'v1.0.0')
+                report.assert_called_once()
+            with patch.object(recovery,'probe',return_value=134), self.assertRaises(ValueError):
+                recovery.confirm({'profile':'android'},'v1.0.0')

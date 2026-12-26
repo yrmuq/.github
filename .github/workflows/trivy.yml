@@ -9,6 +9,7 @@ on:
         default: false
       gate: {type: string, default: report}
       revision: {type: string, default: main}
+      android: {type: boolean, default: false}
       cargo:
         type: boolean
         default: false
@@ -20,7 +21,40 @@ permissions:
   contents: read
 
 jobs:
+  dependencies:
+    if: inputs.android
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - run: ./gradlew --no-daemon -I shared-ci/ci/android-dependencies.gradle androidDependencyReport
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-dependencies
+          path: ${{ runner.temp }}/gradle.lockfile
+          if-no-files-found: error
+          overwrite: true
   scan:
+    needs: dependencies
+    if: always() && !cancelled() && (!inputs.android || needs.dependencies.result == 'success')
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -66,6 +100,12 @@ jobs:
           git -C scan-target diff --quiet HEAD
           test -z "$(git -C scan-target ls-files --others --exclude-standard)"
           printf '%s\n' "$SCAN_SHA" > "$RUNNER_TEMP/trivy-report/source-sha"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.android
+        with:
+          name: android-dependencies
+          path: scan-target/resolved
+          digest-mismatch: error
       - name: Scan and retain all findings
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
@@ -118,7 +158,9 @@ jobs:
           CARGO: ${{ inputs.cargo }}
         run: |
           report="$RUNNER_TEMP/trivy-report"
-          if [ "$CARGO" != true ] && ! git -C scan-target ls-files | grep -E '(^|/)(Cargo.lock|go.sum|package-lock.json|yarn.lock|poetry.lock|requirements.txt)$' >/dev/null; then
+          if [ "${{ inputs.android }}" = true ]; then
+            jq -e 'any(.Results[]; (.Target | endswith("resolved/gradle.lockfile")) and (.Packages | length > 0))' "$report/trivy.json"
+          elif [ "$CARGO" != true ] && ! git -C scan-target ls-files | grep -E '(^|/)(Cargo.lock|go.sum|package-lock.json|yarn.lock|poetry.lock|requirements.txt)$' >/dev/null; then
             export ALLOW_EMPTY=true
           fi
           node shared-ci/security/report.mjs "$MODE" "$report" "$SCAN_SHA" "$report/findings.json"

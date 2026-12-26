@@ -77,4 +77,5 @@ jobs:
       source_sha: ${{ needs.prepare.outputs.commit }}
       revision: ${{ needs.prepare.outputs.revision }}
       gate: ${{ needs.prepare.outputs.mode == 'weekly' && 'weekly' || 'release' }}
+      android: ${{ needs.prepare.outputs.profile == 'android' }}
       cargo: ${{ needs.prepare.outputs.cargo == 'true' }}
