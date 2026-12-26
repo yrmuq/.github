@@ -24,6 +24,8 @@ This repository provides reusable GitHub Actions for project validation, depende
 | `bump` | Select the highest applicable change since the last stable release. Use `major` for breaking changes, `minor` for compatible features and `patch` for fixes alone. |
 | `fixes_only` | Set to `true` for a manual patch after reviewing the program diff for features and breaking changes. |
 
+The first release defaults to `v0.1.0`. Select `major` to start at `v1.0.0`.
+
 Ignore commit titles, documentation and CI changes when choosing the version. Scheduled runs check main separately for eligible dependency and security patches.
 
 Use [the infrastructure profile](.github/project.yml) for this repository. [Profile validation](ci/project.py) runs before setup. A container profile supplies Dockerfile paths by variant, the SPDX license identifier and a startup test using `$IMAGE`.

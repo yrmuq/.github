@@ -59,7 +59,7 @@ def allocate(last, mode, occupied):
     valid = [tuple(map(int,m.groups())) for t in occupied if (m:=VERSION.fullmatch(t.split('/')[-1]))]
     if not last:
         require(not valid,'CI-PUBLISH-003: Ambiguous prior version history')
-        return 'v0.1.0'
+        return 'v1.0.0' if mode=='major' else 'v0.1.0'
     major, minor, patch = map(int, VERSION.fullmatch(last).groups())
     if mode in ('patch','weekly'):
         v = (major,minor,1+max([patch]+[z for x,y,z in valid if (x,y)==(major,minor)]))

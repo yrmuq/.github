@@ -69,7 +69,11 @@ class Policy(unittest.TestCase):
 
     def test_versions(self):
         from release import allocate
-        self.assertEqual(allocate(None,'minor',[]),'v0.1.0')
+        for mode in ('minor','patch'):
+            self.assertEqual(allocate(None,mode,['dev']),'v0.1.0')
+        self.assertEqual(allocate(None,'major',['dev']),'v1.0.0')
+        with self.assertRaisesRegex(ValueError,'CI-PUBLISH-003'):
+            allocate(None,'major',['reserved/major/source/v1.0.0'])
         occupied=['v1.0.0','retired/v1.0.2','reserved/source/v1.0.4']
         for mode in ('patch','weekly'):
             self.assertEqual(allocate('v1.0.0',mode,occupied),'v1.0.5')
