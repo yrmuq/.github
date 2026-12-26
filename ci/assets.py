@@ -33,7 +33,10 @@ def digests(release):
 
 
 def files(p, stable=False):
-    if p['profile'] != 'desktop':
+    if p['profile']=='android':
+        require(stable, 'Use Android draft publishing')
+        names=[p['name']+'-'+Path('VERSION').read_text().strip()+'.apk']
+    elif p['profile'] != 'desktop':
         names = p['assets']
     else:
         names = []

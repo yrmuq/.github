@@ -11,7 +11,7 @@ import sys
 IGNORED = ['README.md', 'VERSION', '.trivyignore.yaml', 'renovate.json',
            '.github/**', 'docs/**', 'chit/**', 'assets/**']
 PROGRAM_PATHS = ('.', *(':(exclude)' + item for item in IGNORED))
-PROFILES = {'desktop', 'cli', 'web', 'docker', 'library', 'infrastructure', 'documentation'}
+PROFILES = {'android', 'desktop', 'cli', 'web', 'docker', 'library', 'infrastructure', 'documentation'}
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -52,13 +52,17 @@ def changed(before, after):
 
 def validate(p):
     require(set(p) <= {'profile','name','id','ecosystem','architectures','formats','versions',
-                       'inputs','commands','desktop','docker','assets','cache'}, 'Unknown project option')
+                       'inputs','commands','android','desktop','docker','assets','cache'}, 'Unknown project option')
     require(p['profile'] in PROFILES, 'Unknown profile')
     for key in ('name', 'id', 'ecosystem'):
         require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', p[key]), key)
     for key in ('architectures','formats','versions','inputs'):
         require(isinstance(p[key], list) and len(set(p[key])) == len(p[key]), key)
-    require(set(p['architectures']) <= {'x86_64', 'aarch64'}, 'Unsupported architecture')
+    if p['profile']=='android':
+        require(p['architectures']==['universal'] and p['formats']==['apk'] and
+                p['versions']==['VERSION'] and p['ecosystem']=='gradle', 'Android distribution')
+    else:
+        require(set(p['architectures']) <= {'x86_64', 'aarch64'}, 'Unsupported architecture')
     for item in p['inputs'] + p['versions']:
         local(item)
     commands = p['commands']
@@ -66,6 +70,16 @@ def validate(p):
             all(isinstance(v, str) and v.strip() for v in commands.values()), 'Invalid commands')
     if p['profile'] in ('infrastructure', 'documentation'):
         require(not p['formats'] and not p['architectures'], 'Unexpected distribution')
+        return
+    if p['profile']=='android':
+        a=p['android']
+        require(re.fullmatch(r'[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+',p['id'])
+                and re.fullmatch(r'\.[a-zA-Z0-9_.]+',a['activity'])
+                and {'apk','test'} <= commands.keys(), 'Android entry point')
+        for channel in ('dev','release'):
+            require(re.fullmatch('[a-f0-9]{64}',a[channel]['certificate']) and
+                    re.fullmatch('[a-zA-Z0-9_-]+',a[channel]['alias']), 'Android signing identity')
+        require(a['dev']['certificate']!=a['release']['certificate'], 'Separate signing identities')
         return
     require('x86_64' in p['architectures'] and p['formats'] and p['versions'], 'Missing distribution')
     if p['profile'] == 'desktop':
@@ -125,7 +139,7 @@ def read():
 def plan(p):
     ref = git('-C', str(ROOT), 'rev-parse', 'HEAD')
     profile = p['profile']
-    if profile == 'desktop' or ('companion' in p.get('docker', {}) and os.getenv('MODE') != 'fixture'):
+    if profile in ('desktop','android') or ('companion' in p.get('docker', {}) and os.getenv('MODE') != 'fixture'):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'Release schedule')

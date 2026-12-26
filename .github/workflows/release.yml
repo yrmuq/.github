@@ -6,6 +6,8 @@ on:
       fixes_only: {type: boolean, default: false}
       key_file: {type: string}
     secrets:
+      ANDROID_STORE: {required: false}
+      ANDROID_PASSWORD: {required: false}
       FLATPAK_GPG_KEY: {required: false}
       RELEASE_PUSH_TOKEN: {required: false}
 permissions:
@@ -20,9 +22,22 @@ jobs:
     with:
       bump: ${{ inputs.bump }}
       fixes_only: ${{ inputs.fixes_only }}
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.profile == 'android' && needs.prepare.outputs.ready == 'true'
+    uses: ./.github/workflows/android.yml
+    with:
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      mode: stable
+      version: ${{ needs.prepare.outputs.tag }}
+      previous: ${{ needs.prepare.outputs.first == 'false' }}
+    secrets:
+      STORE: ${{ secrets.ANDROID_STORE }}
+      PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
   packages:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile != 'docker'
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile != 'docker' && needs.prepare.outputs.profile != 'android'
     uses: ./.github/workflows/packages.yml
     with:
       source: ${{ needs.prepare.outputs.commit }}
@@ -194,11 +209,15 @@ jobs:
           sh shared-ci/desktop/install.sh flatpak
           bash shared-ci/desktop/verify.sh deployed
   files:
-    needs: [prepare, packages]
-    if: needs.prepare.outputs.profile != 'desktop'
+    needs: [prepare, packages, android]
+    if: >-
+      always() && !cancelled() && needs.prepare.result == 'success' &&
+      needs.prepare.outputs.profile != 'desktop' &&
+      (needs.android.result == 'success' || needs.packages.result == 'success')
     permissions: {contents: write}
     runs-on: ubuntu-26.04
     env:
+      TESTED: ${{ needs.android.outputs.tested }}
       RID: ${{ needs.prepare.outputs.rid }}
       COMMIT: ${{ needs.prepare.outputs.commit }}
       GH_TOKEN: ${{ github.token }}
@@ -292,4 +311,11 @@ jobs:
         run: python3 shared-ci/ci/release.py deployed
       - run: python3 shared-ci/ci/release.py publish
         env:
-          PUSH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}
+          PUSH_TOKEN: ${{ needs.prepare.outputs.profile == 'android' && github.token || secrets.RELEASE_PUSH_TOKEN }}
+  android-sync:
+    needs: [prepare, publish]
+    if: always() && needs.publish.result == 'success' && needs.prepare.outputs.profile == 'android'
+    permissions: {contents: write, actions: write}
+    uses: ./.github/workflows/sync-dev.yml
+    with:
+      release: true

@@ -1,0 +1,82 @@
+name: Development APK
+on:
+  workflow_call:
+    secrets:
+      STORE: {required: true}
+      PASSWORD: {required: true}
+permissions: {contents: read}
+concurrency:
+  group: android-dev-${{ github.sha }}
+  queue: max
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    permissions: {contents: write, actions: read}
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      revision: ${{ steps.plan.outputs.revision }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 shared-ci/ci/android.py plan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.previous == 'True'
+        with:
+          name: previous-android
+          path: previous.apk
+          if-no-files-found: error
+          overwrite: true
+  android:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/android.yml
+    with:
+      source: ${{ github.sha }}
+      revision: ${{ needs.plan.outputs.revision }}
+      mode: dev
+      version: ${{ needs.plan.outputs.version }}
+      previous: ${{ needs.plan.outputs.previous == 'True' }}
+    secrets:
+      STORE: ${{ secrets.STORE }}
+      PASSWORD: ${{ secrets.PASSWORD }}
+  publish:
+    needs: [plan, android]
+    permissions: {contents: write}
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: distribution-uploads
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.plan.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-universal-apk
+          path: dist
+          digest-mismatch: error
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ needs.plan.outputs.version }}
+          TESTED: ${{ needs.android.outputs.tested }}
+        run: python3 shared-ci/ci/android.py publish

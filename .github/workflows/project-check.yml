@@ -27,9 +27,17 @@ jobs:
           persist-credentials: false
       - id: plan
         run: python3 shared-ci/ci/project.py plan
+  android:
+    needs: plan
+    if: needs.plan.outputs.profile == 'android'
+    uses: ./.github/workflows/android.yml
+    with:
+      source: ${{ github.sha }}
+      revision: ${{ needs.plan.outputs.revision }}
+      mode: check
   packages:
     needs: plan
-    if: needs.plan.outputs.targets != '[]' && needs.plan.outputs.profile != 'docker'
+    if: needs.plan.outputs.targets != '[]' && needs.plan.outputs.profile != 'docker' && needs.plan.outputs.profile != 'android'
     uses: ./.github/workflows/packages.yml
     with:
       source: ${{ github.sha }}

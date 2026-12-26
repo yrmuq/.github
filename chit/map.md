@@ -16,3 +16,4 @@
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
 - `ci/companion.py` and the companion workflow select independent Docker and client builds, verify retained artifacts and isolate APK signing.
+- `ci/android.py` and the Android workflows plan universal dev APKs, sign in a clean job, check the exact signed package on an emulator and publish verified files.

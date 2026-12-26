@@ -1,0 +1,172 @@
+name: Android package
+on:
+  workflow_call:
+    inputs:
+      source: {type: string, required: true}
+      revision: {type: string, required: true}
+      mode: {type: string, required: true}
+      version: {type: string, default: '0.0.0-dev.0'}
+      previous: {type: boolean, default: false}
+    secrets:
+      STORE: {required: false}
+      PASSWORD: {required: false}
+    outputs:
+      tested:
+        value: ${{ jobs.test.outputs.hash }}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    concurrency:
+      group: android-build-${{ inputs.mode }}-${{ github.ref }}
+      cancel-in-progress: ${{ inputs.mode != 'stable' }}
+    outputs:
+      hash: ${{ steps.apk.outputs.hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - run: python3 shared-ci/ci/project.py plan
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: ${{ inputs.mode == 'check' }}
+      - id: apk
+        env:
+          VERSION_NAME: ${{ inputs.version }}
+          VARIANT: ${{ inputs.mode == 'stable' && 'release' || 'dev' }}
+        run: |
+          export VERSION_NAME="${VERSION_NAME#v}"
+          export CODE=$(git rev-list --count HEAD)
+          python3 shared-ci/ci/project.py run check apk
+          echo "hash=$(sha256sum unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android
+          path: unsigned.apk
+          if-no-files-found: error
+          overwrite: true
+  sign:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    outputs:
+      hash: ${{ steps.sign.outputs.hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+          digest-mismatch: error
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: build-tools;36.1.0
+      - env:
+          MODE: ${{ inputs.mode }}
+          SOURCE: ${{ inputs.source }}
+          VERSION_NAME: ${{ inputs.version }}
+        run: |
+          VERSION_NAME="${VERSION_NAME#v}"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          python3 shared-ci/ci/project.py validate
+          channel=dev
+          suffix=.dev
+          case "$MODE:$GITHUB_REF" in
+            stable:refs/heads/main) channel=release; suffix=; test "$(cat VERSION)" = "$VERSION_NAME" ;;
+            dev:refs/heads/dev|check:*) echo "$VERSION_NAME" | grep -Ex '[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+' ;;
+            *) exit 1 ;;
+          esac
+          {
+            echo "CODE=$(git rev-list --count HEAD)"
+            echo "APP_ID=$(yq -r .id .github/project.yml)$suffix"
+            echo "NAME=$(yq -r .name .github/project.yml)"
+            echo "ALIAS=$(yq -r .android.$channel.alias .github/project.yml)"
+            echo "CERTIFICATE=$(yq -r .android.$channel.certificate .github/project.yml)"
+          } >> "$GITHUB_ENV"
+      - id: sign
+        env:
+          STORE: ${{ secrets.STORE }}
+          PASSWORD: ${{ secrets.PASSWORD }}
+          UNSIGNED: ${{ needs.build.outputs.hash }}
+          MODE: ${{ inputs.mode }}
+          VERSION_NAME: ${{ inputs.version }}
+        run: bash shared-ci/ci/android-sign.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-universal-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          overwrite: true
+  test:
+    needs: sign
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    outputs:
+      hash: ${{ steps.test.outputs.hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-universal-apk
+          path: dist
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.previous && inputs.mode == 'dev'
+        with:
+          name: previous-android
+          digest-mismatch: error
+      - if: inputs.previous && inputs.mode == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          name=$(jq -er '[.assets[] | select(.name | endswith(".apk"))] | select(length == 1) | .[0].name' latest.json)
+          gh release download "$(jq -r .tag_name latest.json)" -p "$name" -O previous.apk
+          jq -er --arg name "$name" '.assets[] | select(.name==$name) | .digest' latest.json | grep -Fx "sha256:$(sha256sum previous.apk | cut -d' ' -f1)"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - run: bash shared-ci/ci/android-boot.sh
+      - id: test
+        env:
+          MODE: ${{ inputs.mode }}
+          SIGNED: ${{ needs.sign.outputs.hash }}
+        run: bash shared-ci/ci/android-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens
+          path: screens/
+          if-no-files-found: ignore
+          overwrite: true
