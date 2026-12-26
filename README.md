@@ -38,6 +38,56 @@ Call [shared workflows](.github/workflows) at `yrmuq/.github/.github/workflows/<
 
 Retry failed jobs in the original run to keep the reservation. On a confirmed shared regression, pause affected deployments, restore the last verified revision in a new protected commit, validate callers, then retry affected jobs.
 
-For Docker projects call `docker.yml` for dev, `docker-release.yml` for stable releases and `docker-recover.yml` for confirmed crash investigations. Use [the container fixture](tests/container/project.yml) as the profile reference. The test command receives the local image name via `IMAGE`. GHCR publication requires the repository to have write access and the resulting package to permit anonymous pulls.
+### Docker development builds
+
+For a standalone Docker project, use [docker-dev.yml](.github/workflows/docker-dev.yml) in the caller's `.github/workflows/dev.yml`. Keep the existing `dev` push filters and manual trigger. Replace the old `docker.yml` job and remove its `with` block. Allow the following permissions at the caller level so the shared jobs can read previous runs, update the draft and publish the images.
+
+```yaml
+permissions:
+  actions: read
+  contents: write
+  packages: write
+
+jobs:
+  dev:
+    uses: yrmuq/.github/.github/workflows/docker-dev.yml@main
+```
+
+All standalone variants share one GitHub draft and a version such as `1.2.3-dev.1`. The base is the latest stable version or `0.0.0` before the first release. Only new program commits advance the number. Rebuilding the same commit keeps its number. The workflow builds for `linux/amd64` and updates only the `:dev` image tag. Projects with a companion app keep their separate build and signing settings.
+
+### Docker checks and publication
+
+Declare image variants and architectures in `.github/project.yml`. The [container fixture](tests/container/project.yml) shows how the startup test receives the local image name in `IMAGE`. Use the `companion` settings only for projects that also distribute a client.
+
+Every scheduled scan must publish one report for each variant and architecture. Use the matrix returned by the [OCI workflow](.github/workflows/oci.yml) to pick up new targets automatically. Add this job under `jobs` in `.github/workflows/trivy.yml` if the scan job is named `images`.
+
+```yaml
+image-reports:
+  if: github.event_name == 'schedule' && always() && needs.images.outputs.matrix != ''
+  needs: images
+  strategy:
+    matrix:
+      include: ${{ fromJSON(needs.images.outputs.matrix) }}
+  permissions:
+    contents: read
+    actions: read
+    security-events: write
+  uses: yrmuq/.github/.github/workflows/sarif.yml@main
+  with:
+    artifact: trivy-${{ matrix.variant }}-${{ matrix.arch }}
+    category: trivy-${{ matrix.variant }}-${{ matrix.arch }}
+```
+
+Existing separate report jobs and explicit variant and architecture lists are also checked against the project settings. See [report validation errors](docs/errors.md).
+
+Use [docker-release.yml](.github/workflows/docker-release.yml) for stable releases and [docker-recover.yml](.github/workflows/docker-recover.yml) for crash investigations. GHCR publication requires the repository to have write access and the resulting package to permit anonymous pulls.
+
+### Recovery
 
 [Recovery](.github/workflows/recover.yml) requires the exact unpublished draft ID and version commit for cancellation. Automatic withdrawal requires two independent crash reproductions against the same published digest. Ambiguous failures and unavailable baselines require investigation. Preserve the Git tag of a withdrawn version.
+
+---
+
+## License & Attribution
+
+This repository has no separate license file. The reusable workflows reference third-party actions by their upstream names and exact revisions. See the upstream repositories for [actions/checkout](https://github.com/actions/checkout), [actions/setup-node](https://github.com/actions/setup-node) and [aquasecurity/trivy-action](https://github.com/aquasecurity/trivy-action) for their respective licenses.

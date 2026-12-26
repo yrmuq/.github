@@ -8,7 +8,7 @@ import subprocess as sp
 import sys
 from registry import archive_folder, check_pull, manifests
 from assets import api, digest, repo
-from project import output, read, require, run
+from project import docker_targets, output, read, require, run
 
 project=read()
 spec=project['docker']
@@ -19,9 +19,7 @@ mode=os.environ['MODE']
 
 
 def matrix():
-    arches=['x86_64'] if mode=='dev' else project['architectures']
-    return [dict(variant=name, file=path, arch='amd64' if arch=='x86_64' else 'arm64')
-            for name,path in spec['variants'].items() for arch in arches]
+    return docker_targets(project, development=mode == 'dev')
 
 
 def build():

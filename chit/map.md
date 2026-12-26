@@ -1,7 +1,7 @@
 # Shared automation
 
 - `.github/workflows/` — reusable GitHub Actions entry points and repository validation.
-- `ci/project.py` — project profiles, validation, source filters and build commands.
+- `ci/project.py` — project profiles, validation, source filters, Docker targets, image report coverage and build commands.
 - `ci/assets.py` — verified desktop artifact reuse, draft transfers and conservative cleanup.
 - `desktop/` — Linux package checks, native sessions and pinned Flatpak signing key transitions.
 - `default.json` — shared Renovate policy.
@@ -22,4 +22,5 @@
 - `ci/development.py` — numbers opt-in desktop and npm drafts, injects build versions and renames files after package checks.
 - `desktop/compose.yaml` — multi-platform image pins for AppImage launch tests.
 - `ci/library.py` — injects npm development versions in the build checkout and names draft archives.
+- `docs/errors.md` — causes of Docker report validation failures.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.

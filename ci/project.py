@@ -140,6 +140,45 @@ def read():
     return p
 
 
+def docker_targets(p, development=False):
+    arches = ['x86_64'] if development else p['architectures']
+    return [dict(variant=name, file=path, arch='amd64' if arch == 'x86_64' else 'arm64')
+            for name, path in p['docker']['variants'].items() for arch in arches]
+
+
+def check_image_reports(p, jobs):
+    targets = docker_targets(p)
+    expected = [f"trivy-{row['variant']}-{row['arch']}" for row in targets]
+    reports = []
+    for job in jobs.values():
+        if job.get('uses') != 'yrmuq/.github/.github/workflows/sarif.yml@main':
+            continue
+        artifact = job.get('with', {}).get('artifact', 'trivy-report')
+        if artifact == 'trivy-report':
+            continue
+        matrix = job.get('strategy', {}).get('matrix')
+        if matrix is None:
+            reports.append(artifact)
+            continue
+        if set(matrix) == {'include'}:
+            rows = matrix['include']
+            if isinstance(rows, str):
+                link = re.fullmatch(r'\$\{\{\s*fromJSON\(needs\.([\w-]+)\.outputs\.matrix\)\s*\}\}', rows)
+                needs = job.get('needs', [])
+                require(link and link[1] in ([needs] if isinstance(needs, str) else needs)
+                        and jobs.get(link[1], {}).get('uses') == 'yrmuq/.github/.github/workflows/oci.yml@main',
+                        'CI-DOCKER-001: Use the OCI scan job output for image reports')
+                rows = targets
+        else:
+            require(set(matrix) == {'variant', 'arch'}, 'CI-DOCKER-002: Expected variant and arch axes')
+            rows = [dict(variant=v, arch=a) for v in matrix['variant'] for a in matrix['arch']]
+        for row in rows:
+            reports.append(re.sub(r'\$\{\{\s*matrix\.(variant|arch)\s*\}\}',
+                                  lambda match: row[match[1]], artifact))
+    require(sorted(reports) == sorted(expected),
+            f'CI-DOCKER-003: Expected one report per image: {sorted(expected)}, got {sorted(reports)}')
+
+
 def plan(p):
     ref = git('-C', str(ROOT), 'rev-parse', 'HEAD')
     profile = p['profile']
@@ -149,8 +188,9 @@ def plan(p):
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'Release schedule')
         if profile == 'docker':
             require(dev['branches'] == ['dev'], 'Wrong development branch')
-            scan = yaml('.github/workflows/trivy.yml')['on']
-            require(scan['schedule'] == [{'cron':'0 9 * * 5'}], 'Scan schedule')
+            scan = yaml('.github/workflows/trivy.yml')
+            require(scan['on']['schedule'] == [{'cron':'0 9 * * 5'}], 'Scan schedule')
+            check_image_reports(p, scan['jobs'])
     targets = p['formats']
     if os.getenv('MODE') == 'dev':
         if (profile == 'desktop' and os.getenv('GITHUB_REF') == 'refs/heads/dev'

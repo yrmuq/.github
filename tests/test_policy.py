@@ -24,6 +24,15 @@ class Policy(unittest.TestCase):
                 if 'uses: ' in line and 'uses: ./' not in line and 'uses: yrmuq/.github/' not in line:
                     self.assertRegex(line, '@[0-9a-f]{40} # v', f.name)
 
+    def test_node_for_shared_checks(self):
+        for workflow, job in [('validate', 'check'), ('trivy', 'scan'), ('oci', 'scan'),
+                              ('reserve', 'prepare'), ('verify-packages', 'gear-lever')]:
+            with self.subTest(workflow=workflow):
+                steps = project.yaml(f'.github/workflows/{workflow}.yml')['jobs'][job]['steps']
+                setup, = [s for s in steps if s.get('uses', '').startswith('actions/setup-node@')]
+                self.assertRegex(setup['with']['node-version'], r'^26[.]\d+[.]\d+$')
+                self.assertFalse(setup['with']['package-manager-cache'])
+
     def test_oci_build_cancellation(self):
         workflow = project.yaml('.github/workflows/oci.yml')
         self.assertNotIn('concurrency', workflow)

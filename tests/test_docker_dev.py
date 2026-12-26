@@ -58,11 +58,55 @@ class DockerDevelopment(unittest.TestCase):
                 companion.publish(self.p,'revision')
             self.assertEqual(upload.call_count,1)
 
+    def report(self, artifact='trivy-${{ matrix.variant }}-${{ matrix.arch }}', **matrix):
+        job = {'uses': 'yrmuq/.github/.github/workflows/sarif.yml@main',
+               'needs': 'images', 'with': {'artifact': artifact}}
+        if matrix:
+            job['strategy'] = {'matrix': matrix}
+        return job
+
+    def test_variant_reports(self):
+        self.p['docker']['variants']['tpm'] = 'tpm/Dockerfile'
+        jobs = dict(source=self.report('trivy-report'),
+                    reports=self.report(variant=['default', 'tpm'], arch=['amd64', 'arm64']))
+        project.check_image_reports(self.p, jobs)
+        dev = project.docker_targets(self.p, development=True)
+        self.assertEqual([(t['variant'], t['arch']) for t in dev],
+                         [('default', 'amd64'), ('tpm', 'amd64')])
+        for variants, arches in [(['default'], ['amd64', 'arm64']),
+                                 (['default', 'tpm'], ['amd64']),
+                                 (['default', 'tpm', 'other'], ['amd64', 'arm64']),
+                                 (['default', 'default', 'tpm'], ['amd64', 'arm64'])]:
+            with self.subTest(variants=variants, arches=arches), self.assertRaisesRegex(ValueError, 'CI-DOCKER-003'):
+                project.check_image_reports(self.p, dict(reports=self.report(variant=variants, arch=arches)))
+
+    def test_report_axes_and_explicit_pairs(self):
+        rows = [dict(variant='default', arch=arch) for arch in ['amd64', 'arm64']]
+        project.check_image_reports(self.p, dict(reports=self.report(include=rows)))
+        with self.assertRaisesRegex(ValueError, 'CI-DOCKER-002'):
+            project.check_image_reports(self.p, dict(reports=self.report(arch=['amd64', 'arm64'])))
+
+    def test_separate_reports(self):
+        jobs = {arch: self.report('trivy-default-' + arch) for arch in ['amd64', 'arm64']}
+        project.check_image_reports(self.p, jobs)
+        with self.assertRaisesRegex(ValueError, 'CI-DOCKER-003'):
+            project.check_image_reports(self.p, dict(jobs, duplicate=jobs['arm64']))
+
+    def test_generated_reports(self):
+        reports = self.report(include='${{ fromJSON(needs.images.outputs.matrix) }}')
+        jobs = dict(images={'uses': 'yrmuq/.github/.github/workflows/oci.yml@main'}, reports=reports)
+        project.check_image_reports(self.p, jobs)
+        reports['needs'] = 'other'
+        with self.assertRaisesRegex(ValueError, 'CI-DOCKER-001'):
+            project.check_image_reports(self.p, jobs)
+
     def test_schedule(self):
         dev = {'on':{'push':{'paths-ignore':project.IGNORED, 'branches':['dev']}}}
         release = {'on':{'schedule':[{'cron':'0 17 * * 5'}]}}
         for cron in ('0 9 * * 5','0 8 * * 5'):
-            with patch.object(project,'yaml',side_effect=[dev,release,{'on':{'schedule':[{'cron':cron}]}}]), \
+            scan = {'on': {'schedule': [{'cron':cron}]},
+                    'jobs': {'reports': self.report(variant=['default'], arch=['amd64', 'arm64'])}}
+            with patch.object(project,'yaml',side_effect=[dev,release,scan]), \
                     patch.object(project,'output'):
                 if cron.startswith('0 9'):
                     self.assertEqual(project.plan(self.p),['docker'])
