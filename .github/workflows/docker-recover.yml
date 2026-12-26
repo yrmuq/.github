@@ -28,6 +28,7 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+      - run: sh shared-ci/desktop/install.sh skopeo
       - env:
           GH_TOKEN: ${{ github.token }}
           RID: ${{ inputs.reservation }}

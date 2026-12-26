@@ -19,10 +19,15 @@ if [ "$1" = deployed ]; then
     test "$(flatpak info --user --show-commit "$app")" = "$(cat commit-$(uname -m))"
     exit
 fi
-tar xf pages/artifact.tar -C flatpak-repo
+if [ "$1" != restore ]; then tar xf pages/artifact.tar -C flatpak-repo; fi
 (cd flatpak-repo && sha256sum -c "$GITHUB_WORKSPACE/pages.sha256")
 if [ "${FIRST_RELEASE:-false}" != true ]; then
-    source "$(dirname "$0")/previous.sh"
+    if [ "$1" = restore ]; then
+        prior_url=$url
+        prior_key="flatpak-repo/$key"
+    else
+        source "$(dirname "$0")/previous.sh"
+    fi
     flatpak remote-add --user --gpg-import="$prior_key" "$remote" "$prior_url"
     flatpak install --user --noninteractive "$remote" "$app//stable"
     mkdir -p "$(dirname "$setting")"

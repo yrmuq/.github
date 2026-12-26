@@ -235,7 +235,11 @@ def prepare(p):
             return print('::notice::Unfinished reservation')
         require(len(pending)==1,'Ambiguous reservations')
         state=draft_state(pending[0])
-        require(state and state['mode']==mode and state['source']==source and
+        require(state and state['run']==os.environ['GITHUB_RUN_ID'] and
+                state['mode']==mode and state['source']==source and
+                state['ref']==f"reserved/{mode}/{source}/{state['tag']}" and
+                VERSION.fullmatch(state['tag']) and
+                git('show','-s','--format=%P',state['commit'])==source and
                 state['id']==pending[0]['id'] and state['commit']==pending[0]['target_commitish']
                 and git('rev-parse',state['ref']+'^{commit}')==state['commit'],'Retry the original run')
     else:
@@ -279,13 +283,21 @@ def prepare(p):
 def record():
     r=api('releases/'+os.environ['RID'])
     s=draft_state(r)
-    require(s and s['id']==r['id'] and s['commit']==os.environ['COMMIT']
+    require(s and s['run']==os.environ['GITHUB_RUN_ID'] and s['id']==r['id']==int(os.environ['RID'])
+            and s['commit']==os.environ['COMMIT']
             and s['commit']==r['target_commitish'] and s['source']==source and r['draft'],'Wrong reservation')
     return s
 
 
 def stage(p):
-    s=record()
+    live=api('releases/'+os.environ['RID'])
+    if not live['draft']:
+        require(p['profile']=='docker', 'CI-RELEASE-005: Retry only the unfinished publication step')
+        require(live['id']==int(os.environ['RID']) and live['target_commitish']==os.environ['COMMIT']
+                and VERSION.fullmatch(live['tag_name']), 'Published release changed')
+        s=dict(id=live['id'],tag=live['tag_name'])
+    else:
+        s=record()
     expected={'images.json':digest(dist/'images.json')} if p['profile']=='docker' else files(p,True)
     if p['profile']=='android':
         require(list(expected.values())==[os.environ['TESTED']], 'APK differs from tested file')
@@ -296,6 +308,10 @@ def stage(p):
     manifest=dist/'SHA256SUMS'
     manifest.write_text(''.join(f"{h[7:]}  {name}\n" for name,h in sorted(expected.items())))
     expected[manifest.name]=digest(manifest)
+    if not live['draft']:
+        require(digests(live)==expected, 'CI-RELEASE-004: Published assets changed')
+        Path(os.environ['RUNNER_TEMP'],'transaction.json').write_text(json.dumps(s,sort_keys=True))
+        return
     if s.get('deployed') or s.get('deploying'):
         require(s['assets']==expected,'Previously deployed bytes differ')
     upload(api(f"releases/{s['id']}"),expected)
@@ -307,7 +323,8 @@ def verified_version(s):
     run('gh','workflow','run','version.yml','--ref',s['ref'],'-f',f"reservation={s['id']}")
     for _ in range(60):
         checks=api(f"actions/workflows/version.yml/runs?head_sha={s['commit']}")['workflow_runs']
-        valid=[x for x in checks if x['event']=='workflow_dispatch' and x['head_sha']==s['commit']]
+        valid=[x for x in checks if x['event']=='workflow_dispatch' and x['head_sha']==s['commit']
+               and x['head_branch']==s['ref'] and x['actor']['login']=='github-actions[bot]']
         if any(x['conclusion']=='success' for x in valid):
             return
         time.sleep(5)
@@ -323,7 +340,8 @@ def complete(p, live):
     cleanup(commit)
     if p['profile']=='desktop':
         runs=api('actions/workflows/verify-packages.yml/runs?event=workflow_dispatch')['workflow_runs']
-        if not any(r['display_title']==tag and r['conclusion']=='success' for r in runs):
+        if not any(r['display_title']==tag and r['head_sha']==commit and
+                   (r['status']!='completed' or r['conclusion']=='success') for r in runs):
             run('gh','workflow','run','verify-packages.yml','--ref','main','-f','tag='+tag)
 
 

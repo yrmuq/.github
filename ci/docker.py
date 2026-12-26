@@ -25,7 +25,7 @@ def matrix():
 def build():
     if mode == 'dev' and version != 'dev':
         from release import write_versions
-        require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*',version), 'Invalid development version')
+        require(re.fullmatch(r'\d+\.\d+\.\d+-dev\.[1-9]\d*',version), 'CI-DEV-001: Invalid development version')
         write_versions(project, version)
     arch=os.environ['ARCH']
     name=os.environ['VARIANT']

@@ -94,5 +94,11 @@ while kill -0 "$app_pid" 2>/dev/null && [ "$i" -lt 100 ]; do
     sleep 0.25
 done
 cat "$gui_test_dir/app.log" >&2
+if ! kill -0 "$app_pid" 2>/dev/null; then
+    status=0
+    wait "$app_pid" || status=$?
+    app_pid=
+    case "$status" in 134|139) exit "$status" ;; esac
+fi
 echo "$format did not render on $session" >&2
 exit 1

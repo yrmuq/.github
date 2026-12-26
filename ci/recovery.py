@@ -7,7 +7,7 @@ import subprocess as sp
 import sys
 from assets import api, digest, digests, releases, repo
 from project import git, output, read, require, run
-from release import VERSION, draft_state
+from release import VERSION, draft_state, npm_versions
 
 
 def cancel(rid, commit):
@@ -19,8 +19,21 @@ def cancel(rid, commit):
     require(s['ref']==ref and git('rev-parse',ref+'^{commit}')==commit,'Reservation mismatch')
     require(not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying')
             and api('git/ref/heads/main')['object']['sha']==s['source'],'Reconcile deployment first')
-    require(api(f"actions/runs/{int(s['run'])}")['status']=='completed','Run still active')
+    original=api(f"actions/runs/{int(s['run'])}")
+    require(original['status']=='completed' and original['head_sha']==s['source'] and
+            original['head_branch']=='main' and original['path']=='.github/workflows/release.yml',
+            'CI-RELEASE-001: Run still active or changed')
+    p=read()
+    require(s['tag'] not in npm_versions(p), 'CI-RELEASE-002: Version already published on npm')
+    if p['profile']=='docker':
+        from registry import require_absent
+        for variant in p['docker']['variants']:
+            image='ghcr.io/'+repo.lower()+('' if variant=='default' else '-'+variant)
+            for tag in (s['tag'],commit):
+                require_absent(image,tag)
     require(digests(r)==s.get('assets',{}),'Check partial uploads')
+    require(api(f'releases/{rid}')==r and not git('ls-remote','--tags','origin','refs/tags/'+s['tag'])
+            and api('git/ref/tags/'+ref)['object']['sha']==commit, 'CI-RELEASE-003: Reservation changed during cancellation')
     api(f'releases/{rid}','DELETE')
     api('git/refs/tags/'+ref,'DELETE')
 
@@ -36,8 +49,9 @@ def select(tag):
     require(VERSION.fullmatch(tag),'Invalid tag')
     current=api('releases/latest')
     require(current['tag_name']==tag,'Preserve newer releases')
-    prior=next((r for r in releases() if not r['draft'] and not r['prerelease'] and
-                r['published_at']<current['published_at']),None)
+    prior=max((r for r in releases() if not r['draft'] and not r['prerelease'] and
+               VERSION.fullmatch(r['tag_name']) and r['published_at']<current['published_at']),
+              key=lambda r: r['published_at'], default=None)
     return dict(bad=identity(current),prior=identity(prior) if prior else None)
 
 
@@ -87,12 +101,14 @@ def probe(p,record,kind):
         run('flatpak','remote-add','--user','--if-not-exists','flathub',
             'https://dl.flathub.org/repo/flathub.flatpakrepo',env=env)
         run('flatpak','install','--user','--noninteractive','--bundle',str(path),env=env)
-        args=['flatpak','run',p['id']]
     else:
         path.chmod(0o755)
         env['APPIMAGE_EXTRACT_AND_RUN']='1'
-        args=[str(path)]
-    return sp.run(args+['--once'],env=env,capture_output=True,timeout=45).returncode
+    env['X11_TITLE']=p['desktop']['title']
+    script=Path(__file__).resolve().parents[1]/'desktop/gui.sh'
+    target=p['id'] if kind=='flatpak' else str(path.resolve())
+    return sp.run(['dbus-run-session','--','xvfb-run','-a','sh',str(script),kind.lower(),'x11',target],
+                  env=env,timeout=60).returncode
 
 
 def confirm(p,tag):
@@ -138,10 +154,9 @@ def withdraw(p):
     previous=data['prior']
     if p['profile']=='docker':
         from registry import restore as restore_images
-        require(previous,'No safe image fallback')
         run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
         restore_images(bad,previous,json.loads(fetch(bad,'images.json','failed').read_text()),
-                       json.loads(fetch(previous,'images.json','good').read_text()))
+                       json.loads(fetch(previous,'images.json','good').read_text()) if previous else {})
     elif previous and p['profile']=='desktop':
         key=p['desktop']['key']
         for name in ('summary','summary.sig',key):
@@ -151,7 +166,8 @@ def withdraw(p):
         api(f"releases/{previous['rid']}",'PATCH',dict(make_latest='true'))
         require(identity(api('releases/latest'))==previous,'Failed to restore Latest')
         if p['profile']=='desktop':
-            fetch(previous,p['name']+'-x86_64.AppImage.zsync','restored')
+            for arch in p['architectures']:
+                fetch(previous,p['name']+'-'+arch+'.AppImage.zsync','restored')
     require(identity(api(f"releases/{bad['rid']}"))==bad,'Changed release')
     api(f"releases/{bad['rid']}",'DELETE')
     require(not any(r['id']==bad['rid'] for r in releases()),'Withdrawal incomplete')

@@ -3,7 +3,7 @@
 - `.github/workflows/` — reusable GitHub Actions entry points and repository validation.
 - `ci/project.py` — project profiles, validation, source filters, Docker targets, image report coverage and build commands.
 - `ci/assets.py` — verified desktop artifact reuse, draft transfers and conservative cleanup.
-- `desktop/` — Linux package checks, native sessions and pinned Flatpak signing key transitions.
+- `desktop/` — Linux package checks, native sessions, pinned Flatpak signing key transitions and fresh installation and upgrade checks during recovery.
 - `default.json` — shared Renovate policy.
 - `security/` — source evidence, vulnerability coverage, release checks and weekly exceptions.
 - `tests/` — Docker report coverage, shared Node.js versions, desktop draft naming and reuse, Flatpak history, release, Renovate and Trivy regression cases.
@@ -13,7 +13,7 @@
 - `ci/version.py` — independently reproduce the version-only tree before protected promotion.
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
-- `ci/recovery.py` — reservation cancellation and independent published crash checks before rollback.
+- `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks before rollback.
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
 - `ci/companion.py` and the companion workflow coordinate numbered Docker and client builds, verify retained artifacts and isolate APK signing.
@@ -22,5 +22,5 @@
 - `ci/development.py` — numbers opt-in desktop and npm drafts, injects build versions and renames files after package checks.
 - `desktop/compose.yaml` — multi-platform image pins for AppImage launch tests.
 - `ci/library.py` — injects npm development versions in the build checkout and names draft archives.
-- `docs/errors.md` — causes of Docker report validation failures.
+- `docs/errors.md` — Docker validation, development, release and cancellation errors.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.

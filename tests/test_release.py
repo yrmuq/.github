@@ -128,6 +128,45 @@ class Release(unittest.TestCase):
         release.prepare(self.project)
         self.assertEqual(len(self.records),2)
 
+    def test_reservation_rejects_another_run_and_mismatched_ref(self):
+        release.prepare(self.project)
+        git('fetch','-q','--tags','origin')
+        with patch.dict(os.environ,GITHUB_RUN_ID='2'), patch.object(release,'event','workflow_dispatch'), \
+             patch.object(release,'mode','patch'), self.assertRaises(ValueError):
+            state=release.draft_state(self.records[-1])
+            state.update(mode='patch',ref=f"reserved/patch/{self.head}/{state['tag']}")
+            self.records[-1]['body']=json.dumps(state)
+            release.prepare(self.project)
+        with patch.object(release,'event','workflow_dispatch'), patch.object(release,'mode','patch'), \
+             self.assertRaises(ValueError):
+            state.update(ref='reserved/unrelated')
+            self.records[-1]['body']=json.dumps(state)
+            release.prepare(self.project)
+
+    def test_verify_only_the_reserved_tag(self):
+        state=dict(commit='b'*40,ref='reserved/patch/source/v1.0.1',id=10)
+        check=dict(event='workflow_dispatch',head_sha=state['commit'],actor=dict(login='github-actions[bot]'),
+                   head_branch=state['ref'],conclusion='success')
+        with patch.object(release,'run'), patch.object(release.time,'sleep') as sleep, \
+             patch.object(release,'api',side_effect=[
+                 dict(workflow_runs=[dict(check,head_branch='main'),dict(check,actor=dict(login='user'))]),
+                 dict(workflow_runs=[check])]):
+            release.verified_version(state)
+            sleep.assert_called_once()
+
+    def test_published_docker_retry_preserves_existing_bytes(self):
+        dist=Path('dist')
+        dist.mkdir()
+        (dist/'images.json').write_text('{}')
+        record=dict(draft=False,id=3,tag_name='v1.0.1',target_commitish=self.head,assets=[])
+        with patch.dict(os.environ,RID='3',COMMIT=self.head,RUNNER_TEMP='.'), \
+             patch.object(release,'api',return_value=record), patch.object(release,'upload') as upload:
+            with self.assertRaisesRegex(ValueError,'CI-RELEASE-004'):
+                release.stage(dict(profile='docker'))
+            record['assets']=[dict(name=f.name,state='uploaded',digest=release.digest(f)) for f in dist.iterdir()]
+            release.stage(dict(profile='docker'))
+            upload.assert_not_called()
+
     def test_repair_untagged_reservation_on_original_retry_only(self):
         release.prepare(self.project)
         r=self.records[-1]

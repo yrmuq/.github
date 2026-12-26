@@ -40,32 +40,51 @@ def verified_targets(release, file, version, commit, registry, variants):
     return targets
 
 
-def can_retire(item, tag, sha, digest):
+def require_absent(image, tag):
+    result=sp.run(['skopeo','inspect','--no-creds','--raw',f'docker://{image}:{tag}'],
+                  capture_output=True,text=True)
+    require(result.returncode and 'manifest unknown' in result.stderr.lower(),
+            'CI-DOCKER-004: Cannot confirm absence of '+image+':'+tag)
+
+
+def can_retire(item, tag, sha, digest, suspend=False):
     tags=set(item['metadata']['container']['tags'])
-    return item['name']==digest and {tag,sha}==tags
+    expected={tag,sha,'latest'} if suspend else {tag,sha}
+    return item['name']==digest and expected==tags
 
 
 def restore(bad, good, current, previous):
-    require(current and set(current)==set(previous), 'Unknown fallback')
+    require(current and (set(current)==set(previous) if good else not previous), 'Unknown fallback')
+    planned=[]
     owner,slug=repo.lower().split('/')
     for image, refs in current.items():
         package=image.removeprefix('ghcr.io/'+owner+'/')
         require(image=='ghcr.io/'+owner+'/'+package and
                 re.fullmatch(re.escape(slug)+r'(?:-[a-z0-9-]+)?',package),'Wrong registry target')
         require(manifests(image,bad['tag'])==sorted(refs)==manifests(image,bad['sha']), 'Changed version')
-        require(manifests(image,good['tag'])==sorted(previous[image]), 'Unverified fallback')
-        for ref in previous[image]:
-            check_pull(ref)
+        live=manifests(image,'latest')
+        if good:
+            require(manifests(image,good['tag'])==sorted(previous[image]), 'Unverified fallback')
+            require(live in (sorted(refs),sorted(previous[image])), 'Preserve newer channels')
+            for ref in previous[image]:
+                check_pull(ref)
+        else:
+            require(live==sorted(refs), 'Preserve newer channels')
         raw=sp.check_output(['skopeo','inspect','--no-creds','--raw','docker://'+image+':'+bad['tag']])
         digest='sha256:'+hashlib.sha256(raw).hexdigest()
-        if manifests(image,'latest')==sorted(refs):
-            run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+good['tag'])
-        require(manifests(image,'latest')==sorted(previous[image]), 'Preserve newer channels')
+        planned.append((image,package,digest,sorted(refs)))
+    for image,package,digest,refs in planned:
+        if good:
+            if manifests(image,'latest')==refs:
+                run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+good['tag'])
+            require(manifests(image,'latest')==sorted(previous[image]), 'Preserve newer channels')
         path=f'/user/packages/container/{package}/versions'
         items=sum(json.loads(run('gh','api','--paginate','--slurp',path+'?per_page=100')),[])
-        matching=[i for i in items if can_retire(i,bad['tag'],bad['sha'],digest)]
+        matching=[i for i in items if can_retire(i,bad['tag'],bad['sha'],digest,suspend=not good)]
         require(len(matching)==1,'Shared or unverifiable index. Do not remove it.')
-        run('gh','api','--method','DELETE',path+'/'+str(matching[0]['id']))
-        for tag in (bad['tag'],bad['sha']):
-            result=sp.run(['skopeo','inspect','--no-creds','--raw',f'docker://{image}:{tag}'],capture_output=True,text=True)
-            require(result.returncode and 'manifest unknown' in result.stderr.lower(),'Unknown residual availability')
+        target=path+'/'+str(matching[0]['id'])
+        require(can_retire(json.loads(run('gh','api',target)),bad['tag'],bad['sha'],digest,suspend=not good),
+                'Image tags changed during withdrawal')
+        run('gh','api','--method','DELETE',target)
+        for tag in [bad['tag'],bad['sha']] + ([] if good else ['latest']):
+            require_absent(image,tag)
