@@ -139,7 +139,7 @@ def read():
 def plan(p):
     ref = git('-C', str(ROOT), 'rev-parse', 'HEAD')
     profile = p['profile']
-    if profile in ('desktop','android') or ('companion' in p.get('docker', {}) and os.getenv('MODE') != 'fixture'):
+    if profile in ('desktop','android','library') or ('companion' in p.get('docker', {}) and os.getenv('MODE') != 'fixture'):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'Release schedule')

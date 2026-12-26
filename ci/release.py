@@ -55,7 +55,7 @@ def allocate(last, mode, occupied):
     return 'v%d.%d.%d' % v
 
 
-def update(p, value):
+def write_versions(p, value):
     for path in p['versions']:
         f=Path(path)
         text=f.read_text()
@@ -88,6 +88,10 @@ def update(p, value):
         else:
             raise ValueError('Unsupported version field '+path)
         f.write_text(text)
+
+
+def update(p, value):
+    write_versions(p, value)
     git('add','--',*p['versions'])
     git('commit','-m','Version '+value)
 

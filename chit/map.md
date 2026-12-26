@@ -18,3 +18,4 @@
 - `ci/companion.py` and the companion workflow select independent Docker and client builds, verify retained artifacts and isolate APK signing.
 - `ci/android.py` and the Android workflows plan universal dev APKs, sign in a clean job, check the exact signed package on an emulator and publish verified files.
 - `ci/android-dependencies.gradle` resolves the runtime and unit-test dependency graph for isolated Trivy scans. Android recovery checks published APKs on two fresh devices.
+- `ci/library.py` — numbers npm dev builds from unpublished program commits, injects versions in the build checkout and names draft archives.
