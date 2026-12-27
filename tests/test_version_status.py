@@ -75,6 +75,17 @@ gh() {
                 result = subprocess.run(['bash', '-c', mock + step['run']], env=env, capture_output=True)
                 self.assertEqual(result.returncode == 0, not changes, result.stderr)
 
+    def test_documented_caller_enables_only_isolated_reporting(self):
+        profile = project.read()
+        example = Path('README.md').read_text().split('### Protected version updates')[1].split('```yaml')[1].split('```')[0]
+        caller = json.loads(subprocess.check_output(['yq', '-o=json', '.'], input=example, text=True))
+        self.assertEqual(caller['permissions'], {})
+        with patch.object(project, 'local', side_effect=Path), patch.object(project, 'yaml', return_value=caller):
+            project.validate(dict(profile, version_status=True))
+            caller['jobs']['version']['permissions']['contents'] = 'write'
+            with self.assertRaisesRegex(ValueError, '041'):
+                project.validate(dict(profile, version_status=True))
+
     def test_opt_in_requires_matching_caller(self):
         profile = project.read()
         project.validate(dict(profile, version_status=False))
