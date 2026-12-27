@@ -33,17 +33,38 @@ class Wrapper(unittest.TestCase):
         self.assertFalse(wrapper.complete(self.release, self.files, self.note))
 
     def test_block_withdrawn_schedule(self):
-        self.release['body'] += '<!-- withdrawn v2.0.0.1 -->'
+        self.release['body'] += '<!-- withdrawn v2.0.0.1 40 -->'
         with patch.dict(os.environ, TITLE='Demo', APP='a.b.c', WITHDRAW='', VERSION='2.0.0.1',
                         RPM_SHA='a'*64, WRAPPER='b'*64, EVENT='schedule'), \
-             patch.object(wrapper, 'run', return_value=json.dumps([[self.release]])):
+             patch.object(wrapper, 'run', return_value=json.dumps([self.release])):
             with self.assertRaisesRegex(ValueError, 'CI-WRAP-007'):
                 wrapper.select()
+
+    def test_allow_only_new_verified_release_after_withdrawal(self):
+        tag = 'v2.0.0.1'
+        old = dict(body=f'<!-- withdrawn {tag} 40 -->')
+        self.assertTrue(wrapper.held([old], tag, None))
+        self.assertTrue(wrapper.held([old], tag, dict(id=40)))
+        self.assertFalse(wrapper.held([old], tag, dict(id=41)))
+
+    def test_withdrawal_recovers_after_latest_changed(self):
+        self.release['body'] += '<!-- withdrawn v2.0.0.1 40 -->'
+        bad = dict(self.release, tag_name='v2.0.0.1', id=40)
+        calls = []
+        def api(*args):
+            calls.append(args)
+            return json.dumps([bad] if '--paginate' in args else self.release)
+        with patch.dict(os.environ, TITLE='Demo', APP='a.b.c', WITHDRAW='a'*64, FALLBACK='v1.2.3.4',
+                        GOOD_ID='30', BAD_ID='40', GOOD_DIGEST='a'*64, BAD_TAG='v2.0.0.1'), \
+             patch.object(wrapper, 'latest', return_value=self.release), patch.object(wrapper, 'run', side_effect=api):
+            wrapper.withdraw()
+        self.assertEqual(len([c for c in calls if 'DELETE' in c]), 1)
+        self.assertFalse(any('PATCH' in c for c in calls))
 
     def test_protect_replacement(self):
         with patch.dict(os.environ, TITLE='Demo', APP='a.b.c', WITHDRAW='f'*64, FALLBACK='v1.2.3.4'), \
              patch.object(wrapper, 'latest', return_value=self.release), \
-             patch.object(wrapper, 'run', return_value=json.dumps([[self.release]])):
+             patch.object(wrapper, 'run', return_value=json.dumps([self.release])):
             with self.assertRaisesRegex(ValueError, 'CI-WRAP-006'):
                 wrapper.select()
 

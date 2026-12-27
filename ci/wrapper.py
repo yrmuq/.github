@@ -50,6 +50,20 @@ def complete(release, files, note):
     return asset(release, 'SHA256SUMS') == hashlib.sha256(sums.encode()).hexdigest()
 
 
+def held(public, tag, release):
+    for item in public:
+        ids = re.findall(r'<!-- withdrawn ' + re.escape(tag) + r' (\d+) -->', item['body'] or '')
+        if ids and (not release or release['id'] <= max(map(int, ids))):
+            return True
+    return False
+
+
+def pages():
+    data = run('gh', 'api', '--paginate', 'repos/{owner}/{repo}/releases?per_page=100',
+               '--jq', 'tojson')
+    return [json.loads(row) for row in data.splitlines()]
+
+
 def latest():
     return json.loads(run('gh', 'api', 'repos/{owner}/{repo}/releases/latest'))
 
@@ -57,7 +71,7 @@ def latest():
 def select():
     env = os.environ
     files = [env['TITLE'] + '.flatpak', env['APP'] + '.flatpakref']
-    releases = json.loads(run('gh', 'api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases?per_page=100'))
+    releases = pages()
     public = [r for page in releases for r in page if not r['draft'] and not r['prerelease']]
     bad = env.get('WITHDRAW', '')
     tag = env['FALLBACK'] if bad else 'v' + env['VERSION']
@@ -69,14 +83,13 @@ def select():
                 and release and current['id'] != release['id']
                 and re.fullmatch(TAG, current['tag_name'])
                 and asset(release, files[0]) and asset(release, files[0]) != bad
-                and all(asset(release, name) for name in files + ['SHA256SUMS']),
+                and complete(release, files, ''),
                 'CI-WRAP-006: Latest or fallback does not match the confirmed withdrawal')
         output(bad_id=current['id'], bad_tag=current['tag_name'], good_id=release['id'],
                good_digest=asset(release, files[0]), exists='false')
     else:
         note = marker(env['RPM_SHA'], env['WRAPPER'])
-        held = any(f'<!-- withdrawn {tag} -->' in (r['body'] or '') for r in public)
-        if held and env['EVENT'] != 'workflow_dispatch':
+        if held(public, tag, release) and env['EVENT'] != 'workflow_dispatch':
             raise ValueError('CI-WRAP-007: Withdrawn version requires manual review')
         output(exists=str(env['EVENT'] == 'schedule' and complete(release, files, note)).lower())
     output(has_release=str(bool(public)).lower())
@@ -88,9 +101,10 @@ def withdraw():
     name = env['TITLE'] + '.flatpak'
     good = json.loads(run('gh', 'api', 'repos/{owner}/{repo}/releases/' + env['GOOD_ID']))
     require(asset(good, name) == env['GOOD_DIGEST'] and good['tag_name'] == env['FALLBACK']
-            and not good['draft'] and not good['prerelease'],
+            and not good['draft'] and not good['prerelease']
+            and complete(good, [name, env['APP'] + '.flatpakref'], ''),
             'CI-WRAP-008: Fallback changed during verification')
-    hold = f"<!-- withdrawn {env['BAD_TAG']} -->"
+    hold = f"<!-- withdrawn {env['BAD_TAG']} {env['BAD_ID']} -->"
     if str(current['id']) == env['BAD_ID']:
         require(asset(current, name) == env['WITHDRAW'], 'CI-WRAP-009: Latest changed before withdrawal')
         run('gh', 'api', '-X', 'PATCH', 'repos/{owner}/{repo}/releases/' + env['GOOD_ID'],
@@ -98,7 +112,7 @@ def withdraw():
     restored = latest()
     require(str(restored['id']) == env['GOOD_ID'] and hold in restored['body']
             and asset(restored, name) == env['GOOD_DIGEST'], 'CI-WRAP-010: Latest was not restored')
-    published = json.loads(run('gh', 'api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases'))
+    published = pages()
     for page in published:
         for r in page:
             if str(r['id']) == env['BAD_ID']:
