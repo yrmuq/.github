@@ -10,6 +10,7 @@ This repository provides reusable GitHub Actions for project validation, depende
 
 - Shared Renovate policy and Trivy reporting.
 - Independent AppImage and Flatpak builds with native display tests.
+- Single-channel Flatpak wrappers with signed updates and a vendor-provided RPM version.
 - Docker Buildx builds and GHCR publication from scanned OCI archives.
 
 ---
@@ -24,7 +25,9 @@ This repository provides reusable GitHub Actions for project validation, depende
 | `bump` | Select the highest applicable change since the last stable release. Use `major` for breaking changes, `minor` for compatible features and `patch` for fixes alone. |
 | `fixes_only` | Set to `true` for a manual patch after reviewing the program diff for features and breaking changes. |
 
-The first release defaults to `v0.1.0`. Select `major` to start at `v1.0.0`.
+The `flatpak-wrapper` profile calls `flatpak-wrapper.yml` directly from main. Set `versions: []` and provide local resolve, prepare, check and test commands. The upstream version determines the tag. A wrapper fix can replace the files at that tag. Use `publish: false` for a test run. To rehearse a confirmed withdrawal, pass the SHA256 of the current bundle as `withdraw` and the verified previous tag as `fallback`. Check the rehearsal before enabling publication.
+
+For projects with independent versions, the first release defaults to `v0.1.0`. Select `major` to start at `v1.0.0`.
 
 Ignore commit titles, documentation and CI changes when choosing the version. Scheduled runs check main separately for eligible dependency and security patches.
 
