@@ -87,7 +87,9 @@ while kill -0 "$app_pid" 2>/dev/null && [ "$i" -lt 100 ]; do
             exit 0
         fi
     else
-        if xwininfo -root -tree | grep -Fq "${X11_TITLE:?expected X11 title}"; then
+        expected=${X11_TITLE:?expected X11 title}
+        if [ "${EXACT_TITLE:-}" = true ]; then expected="\"$expected\""; fi
+        if xwininfo -root -tree | grep -Fq "$expected"; then
             printf '%s opened a native X11 window\n' "$format"
             exit 0
         fi

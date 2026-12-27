@@ -26,3 +26,4 @@
 - `ci/library.py` — injects npm development versions in the build checkout and names draft archives.
 - `docs/errors.md` — permanent error codes for shared workflows and distribution checks.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.
+- `desktop/coexist.sh` checks opt-in desktop identities, launchers and stable state through installation, replacement and removal of the test package.

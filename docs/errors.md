@@ -218,3 +218,5 @@
 | `CI-APT-010` | The package cache key must be a SHA-256 digest. |
 | `CI-APT-011` | The dedicated cache input must be a declared text input mounted by each Dockerfile, separate from version files and stage refresh. |
 | `CI-APT-012` | A rebuilt image still has pending package upgrades. Check the package step and mirror freshness. |
+| `CI-PROFILE-042` | Development desktop packages need numbering, a stable title and a separate application ID. |
+| `CI-DESKTOP-008` | The packaged desktop launcher has the wrong channel name. |

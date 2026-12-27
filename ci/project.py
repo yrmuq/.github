@@ -96,6 +96,11 @@ def validate(p):
         require(set(p['formats']) == {'appimage','flatpak'}, 'CI-PROFILE-015: Missing desktop format')
         d = p['desktop']
         require(type(d.get('numbered_dev', False)) is bool, 'CI-PROFILE-016: Invalid desktop dev option')
+        if 'dev_id' in d:
+            require(d.get('numbered_dev') and isinstance(d['dev_id'], str)
+                    and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*){2,}', d['dev_id'])
+                    and d['dev_id'] != p['id'] and not d['title'].endswith(' dev'),
+                    'CI-PROFILE-042: Expected a distinct desktop development ID and stable title')
         if d.get('numbered_dev'):
             require(p['ecosystem'] == 'cargo' and {'Cargo.toml', 'Cargo.lock'} <= set(p['versions']),
                     'CI-PROFILE-017: Numbered desktop builds require Cargo version files')
@@ -222,7 +227,7 @@ def plan(p):
         fingerprint.update(hashlib.sha256(local(item).read_bytes()).digest())
     numbered = (profile == 'desktop' and p['desktop'].get('numbered_dev', False)
                 or profile == 'library' and p['ecosystem'] == 'npm')
-    output(numbered=json.dumps(numbered), inputs=fingerprint.hexdigest(), profile=profile,
+    output(isolated=json.dumps(bool(p.get("desktop", {}).get("dev_id"))), numbered=json.dumps(numbered), inputs=fingerprint.hexdigest(), profile=profile,
            revision=ref, targets=json.dumps(targets), name=p['name'],
            architectures=json.dumps(p['architectures']), ecosystem=p['ecosystem'])
     return targets
@@ -232,6 +237,8 @@ def run_commands(project, keys):
     env = os.environ.copy()
     if project['profile'] == 'desktop':
         env['X11_TITLE'] = project['desktop']['title']
+        if project['desktop'].get('dev_id') and env.get('CHANNEL') == 'test':
+            env['X11_TITLE'] += ' dev'
     for key in keys:
         sp.run(['bash','-euo','pipefail','-c', project['commands'][key]],check=True,env=env)
 

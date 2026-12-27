@@ -120,3 +120,25 @@ class Desktop(unittest.TestCase):
         self.assertIn("inputs.mode == 'dev'", build['concurrency']['cancel-in-progress'])
         publish = project.yaml(workflows / 'dev-draft.yml')['jobs']['publish']
         self.assertNotIn('cancel-in-progress', publish['concurrency'])
+
+    def test_isolated_desktop_contract(self):
+        p = dict(self.p, inputs=[], formats=['flatpak', 'appimage'],
+                 commands=dict.fromkeys(('check', 'appimage', 'flatpak', 'test', 'upgrade'), 'true'))
+        p['desktop'].update(title='Demo', remote='demo', key='demo.gpg', key_sha256='0'*64,
+                            url='https://example.org/demo/', config='demo/settings', manifest='manifest')
+        Path('manifest').write_text('app-id: org.example.demo\nruntime: org.kde.Platform\n')
+        project.validate(p)
+        for value in (p['id'], '../bad', 'demo', None):
+            p['desktop']['dev_id'] = value
+            with self.assertRaisesRegex(ValueError, 'CI-PROFILE-042'):
+                project.validate(p)
+        p['desktop']['dev_id'] = 'org.example.demo.Dev'
+        project.validate(p)
+        for channel, title in [('stable', 'Demo'), ('test', 'Demo dev')]:
+            with patch.dict(os.environ, CHANNEL=channel), patch.object(project.sp, 'run') as command:
+                project.run_commands(p, ['test'])
+                self.assertEqual(command.call_args.kwargs['env']['X11_TITLE'], title)
+        steps = project.yaml(project.ROOT / '.github/workflows/packages.yml')['jobs']['build']['steps']
+        step, = [s for s in steps if 'desktop/coexist.sh' in s.get('run', '')]
+        self.assertIn("steps.project.outputs.isolated == 'true'", step['if'])
+        self.assertIn("inputs.mode != 'stable'", step['if'])
