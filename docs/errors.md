@@ -98,6 +98,8 @@
 | `CI-PROFILE-037` | The release schedule differs from Friday at 17:00 UTC. |
 | `CI-PROFILE-038` | Container development builds must target dev. |
 | `CI-PROFILE-039` | The security schedule differs from Friday at 09:00 UTC. |
+| `CI-PROFILE-040` | The version status option must be a boolean. |
+| `CI-PROFILE-041` | The version verification caller does not match the shared status workflow. |
 | `CI-RECOVERY-001` | Cancellation does not identify the expected private release. |
 | `CI-RECOVERY-002` | The reservation tag or its commit differs from the transaction. |
 | `CI-RECOVERY-003` | The stable tag exists, deployment started or main moved. |
@@ -165,11 +167,17 @@
 | `CI-PUBLISH-031` | The verified version commit cannot be pushed without the designated credential. |
 | `CI-PUBLISH-032` | The remote main branch did not receive the verified version commit. |
 | `CI-PUBLISH-033` | Latest, the published files or the version tag differ from the transaction. |
+| `CI-PUBLISH-034` | GitHub did not identify the new version verification run. |
+| `CI-PUBLISH-035` | The version verification run has an unexpected identity, actor, tag or commit. |
+| `CI-PUBLISH-036` | The current version verification run did not succeed. |
+| `CI-PUBLISH-037` | The version verification or status reporting job lacks a successful result. |
 | `CI-VERSION-001` | Only the release publisher may request a version check. |
 | `CI-VERSION-002` | The reservation tag does not encode a valid mode, source and version. |
 | `CI-VERSION-003` | The requested reservation does not match the checked out commit. |
 | `CI-VERSION-004` | The version commit must be a direct child of the reviewed main commit. |
 | `CI-VERSION-005` | The independently generated version tree differs from the reserved commit. |
+| `CI-VERSION-006` | The verification request lacks the publisher identity, reserved tag or shared revision. |
+| `CI-VERSION-007` | GitHub did not confirm the expected status for this commit and attempt. |
 | `CI-SCAN-001` | The pre-merge source is not a full commit identifier. |
 | `CI-SCAN-002` | No successful security scan was found for the reviewed dev commit. |
 | `CI-SCAN-003` | The security report covers another source or lies outside the freshness window. |

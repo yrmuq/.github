@@ -11,6 +11,7 @@
 - `ci/npm-publish.sh` — idempotent npm Trusted Publisher upload and integrity verification.
 - `ci/npm_recovery.py` — verifies the original release run, latest tag, assets and package identity before resuming only npm publication.
 - `ci/version.py` — independently reproduce the version-only tree before protected promotion.
+- `.github/workflows/version-status.yml` — opt-in read-only version check and isolated commit status reporting. `ci/release.py` waits for that exact run.
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/ubuntu.py` and `ubuntu.yml` — published image selection, native package checks and per-target cache refresh decisions.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.

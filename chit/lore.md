@@ -4,6 +4,7 @@
 - Do not use project commands in privileged jobs. Project code and build outputs cross a trust boundary before signing.
 - Verify Android signing against the existing public certificate because changing keys prevents in-place upgrades.
 - Keep version verification read-only. The publisher checks the private draft before dispatch because the verifier cannot read draft releases with its token.
+- Keep version status reporting opt-in. A dispatched job alone may leave the required check pending. Only the isolated reporter can write statuses, after read-only verification succeeds.
 - Enable numbered desktop drafts only for migrated callers. Older update checks reject development suffixes.
 - Reuse desktop packages from successful Actions runs. Read-only build jobs cannot see the private draft.
 - Reuse each companion package only for an identical source and version because the client and image embed the same build number.

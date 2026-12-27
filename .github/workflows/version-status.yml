@@ -1,0 +1,50 @@
+name: Verify and report a reserved version
+on:
+  workflow_call:
+    inputs:
+      reservation: {type: string, required: true}
+      revision: {type: string, required: true}
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    permissions: {contents: read}
+    steps:
+      - env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          [[ "$GITHUB_ACTOR" == 'github-actions[bot]' && "$GITHUB_REF" == refs/tags/reserved/* &&
+             "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "CI-VERSION-006: Invalid verification request"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+      - env:
+          RID: ${{ inputs.reservation }}
+        run: python3 shared-ci/ci/version.py
+  report:
+    needs: verify
+    runs-on: ubuntu-26.04
+    permissions: {statuses: write}
+    steps:
+      - name: Record and confirm the status on the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          api="repos/$GITHUB_REPOSITORY"
+          id=$(gh api "$api/statuses/$GITHUB_SHA" -f context=check -f state=success \
+            -f description='Verified reserved version changes' -f target_url="$url" --jq .id)
+          gh api "$api/commits/$GITHUB_SHA/statuses" | jq -e \
+            --arg url "$url" --argjson id "$id" '
+              first(.[] | select(.context == "check")) |
+              .state == "success" and .id == $id and .target_url == $url
+              and .creator.login == "github-actions[bot]"' >/dev/null ||
+            { echo "CI-VERSION-007: Commit status mismatch"; exit 1; }

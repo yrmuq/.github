@@ -52,8 +52,18 @@ def changed(before, after):
 
 def validate(p):
     require(set(p) <= {'profile','name','id','ecosystem','architectures','formats','versions',
-                       'inputs','commands','android','desktop','docker','assets','cache'}, 'CI-PROFILE-003: Unknown project option')
+                       'inputs','commands','android','desktop','docker','assets','cache','version_status'}, 'CI-PROFILE-003: Unknown project option')
     require(p['profile'] in PROFILES, 'CI-PROFILE-004: Unknown profile')
+    require(type(p.get('version_status', False)) is bool, 'CI-PROFILE-040: Invalid version status option')
+    if p.get('version_status'):
+        caller = yaml(local('.github/workflows/version.yml'))
+        job = caller['jobs'].get('version', {})
+        require(set(caller['jobs']) == {'version'} and
+                job.get('uses') == 'yrmuq/.github/.github/workflows/version-status.yml@main' and
+                job.get('permissions') == {'contents': 'read', 'statuses': 'write'} and
+                job.get('with') == {key: '${{ inputs.' + key + ' }}' for key in ('reservation', 'revision')} and
+                set(caller['on']['workflow_dispatch']['inputs']) == {'reservation', 'revision'},
+                'CI-PROFILE-041: Invalid version status workflow')
     for key in ('name', 'id', 'ecosystem'):
         require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', p[key]), f'CI-PROFILE-005: Invalid project identifier {key}')
     for key in ('architectures','formats','versions','inputs'):

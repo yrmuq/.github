@@ -21,7 +21,7 @@ class Policy(unittest.TestCase):
     def test_workflow_pins(self):
         for f in Path('.github/workflows').glob('*.yml'):
             for line in f.read_text().splitlines():
-                if 'uses: ' in line and 'uses: ./' not in line and 'uses: yrmuq/.github/' not in line:
+                if line.lstrip(' -').startswith('uses: ') and 'uses: ./' not in line and 'uses: yrmuq/.github/' not in line:
                     self.assertRegex(line, '@[0-9a-f]{40} # v', f.name)
 
     def test_node_for_shared_checks(self):

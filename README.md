@@ -40,6 +40,29 @@ Call [shared workflows](.github/workflows) at `yrmuq/.github/.github/workflows/<
 
 Retry failed jobs in the original run to keep the reservation. On a confirmed shared regression, pause affected deployments, restore the last verified revision in a new protected commit, validate callers, then retry affected jobs.
 
+### Protected version updates
+
+Projects opt in with `version_status: true` in `.github/project.yml` and this `.github/workflows/version.yml` caller. Existing projects keep their current verification flow until they opt in.
+
+```yaml
+name: Verify reserved version
+on:
+  workflow_dispatch:
+    inputs:
+      reservation: {type: string, required: true}
+      revision: {type: string, required: true}
+permissions: {}
+jobs:
+  version:
+    permissions: {contents: read, statuses: write}
+    uses: yrmuq/.github/.github/workflows/version-status.yml@main
+    with:
+      reservation: ${{ inputs.reservation }}
+      revision: ${{ inputs.revision }}
+```
+
+The [verifier](ci/version.py) reproduces the version changes with read-only access. A separate job records the required `check` commit status on the reserved commit and confirms its identity. The publisher waits for both jobs in that exact run before advancing `main`. Keep the existing branch rules and check source. On the first release after opting in, verify the rule passed without an exception.
+
 ### Friday Ubuntu updates
 
 Set `ubuntu_updates: true` under `with` in the job calling [docker-release.yml](.github/workflows/docker-release.yml). Existing callers can leave this input unset. Configure one option in the `docker` section of `.github/project.yml`.

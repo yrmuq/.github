@@ -329,6 +329,31 @@ def stage(p):
     Path(os.environ['RUNNER_TEMP'],'transaction.json').write_text(json.dumps(s,sort_keys=True))
 
 
+def verified_status(s):
+    # A previous dispatch for the same commit cannot approve a new attempt.
+    inputs = dict(reservation=str(s['id']), revision=s['revision'])
+    request = api('actions/workflows/version.yml/dispatches', 'POST',
+                  dict(ref=s['ref'], inputs=inputs, return_run_details=True))
+    run_id = request and request.get('workflow_run_id')
+    require(type(run_id) is int and run_id > 0, 'CI-PUBLISH-034: Missing version run ID')
+    path = f'actions/runs/{run_id}'
+    for _ in range(60):
+        check = api(path)
+        require(check['id'] == run_id and check['path'] == '.github/workflows/version.yml' and
+                check['event'] == 'workflow_dispatch' and check['actor']['login'] == 'github-actions[bot]' and
+                check['head_sha'] == s['commit'] and check['head_branch'] == s['ref'],
+                'CI-PUBLISH-035: Wrong version verification run')
+        if check['status'] == 'completed':
+            require(check['conclusion'] == 'success', 'CI-PUBLISH-036: Version verification failed')
+            jobs = api(path + '/jobs')['jobs']
+            require({j['name'] for j in jobs if j['conclusion'] == 'success'} ==
+                    {'version / verify', 'version / report'}, 'CI-PUBLISH-037: Version status unconfirmed')
+            print(f"Verified check status for {s['commit']} in run {run_id}")
+            return
+        time.sleep(5)
+    raise RuntimeError('CI-PUBLISH-026: No successful version verification')
+
+
 def verified_version(s):
     run('gh','workflow','run','version.yml','--ref',s['ref'],'-f',f"reservation={s['id']}")
     for _ in range(60):
@@ -368,7 +393,10 @@ def publish(p):
     head=api('git/ref/heads/main')['object']['sha']
     require(head in (source,s['commit']),'CI-PUBLISH-030: main moved; reconcile before publication')
     if head!=s['commit']:
-        verified_version(s)
+        if p.get('version_status'):
+            verified_status(s)
+        else:
+            verified_version(s)
         token=os.getenv('PUSH_TOKEN')
         require(token,'CI-PUBLISH-031: No verified version push identity')
         sp.run(['git','-c','http.https://github.com/.extraheader=','-c','credential.helper=!gh auth git-credential',
