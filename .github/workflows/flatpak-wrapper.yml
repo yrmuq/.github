@@ -1,0 +1,286 @@
+name: Vendor Flatpak
+on:
+  workflow_call:
+    inputs:
+      publish: {type: boolean, default: false}
+      withdraw: {type: string, default: ''}
+      fallback: {type: string, default: ''}
+    secrets:
+      FLATPAK_GPG_KEY: {required: true}
+permissions: {}
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip build]'))
+    runs-on: ubuntu-26.04
+    permissions: {contents: read}
+    outputs:
+      config: ${{ toJSON(steps.plan.outputs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          path: shared-ci
+          ref: main
+          persist-credentials: false
+      - id: plan
+        env:
+          BAD: ${{ inputs.withdraw }}
+          GOOD: ${{ inputs.fallback }}
+        run: |
+          if [[ -n "$BAD$GOOD" ]]; then
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test -n "$BAD" && test -n "$GOOD" || exit 1
+          fi
+          python3 shared-ci/ci/wrapper.py plan
+
+  build:
+    needs: plan
+    runs-on: ubuntu-26.04
+    permissions: {contents: read}
+    env:
+      APP: ${{ fromJSON(needs.plan.outputs.config).app }}
+      TITLE: ${{ fromJSON(needs.plan.outputs.config).title }}
+      WRAPPER: ${{ fromJSON(needs.plan.outputs.config).wrapper }}
+      WITHDRAW: ${{ inputs.withdraw }}
+      FALLBACK: ${{ inputs.fallback }}
+    outputs:
+      bundle_sha: ${{ steps.bundle.outputs.digest }}
+      rpm_sha: ${{ steps.vendor.outputs.rpm_sha }}
+      version: ${{ steps.vendor.outputs.version }}
+      state: ${{ toJSON(steps.select.outputs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ fromJSON(needs.plan.outputs.config).revision }}
+          path: shared-ci
+          persist-credentials: false
+      - id: vendor
+        if: inputs.withdraw == ''
+        run: python3 shared-ci/ci/project.py run resolve
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.vendor.outputs.version }}
+          RPM_SHA: ${{ steps.vendor.outputs.rpm_sha }}
+          EVENT: ${{ github.event_name }}
+        run: python3 shared-ci/ci/wrapper.py select
+      - if: steps.select.outputs.exists == 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder ostree curl cpio rpm2cpio rpm aria2 gnupg python3 qt6-base-dev qt6-multimedia-dev xvfb xauth xdotool x11-utils dbus-x11 gnome-keyring libsecret-tools pulseaudio pulseaudio-utils
+          source shared-ci/desktop/platform.env
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//$FREEDESKTOP_RUNTIME org.freedesktop.Sdk//$FREEDESKTOP_RUNTIME
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.exists == 'false' && inputs.withdraw == ''
+        with:
+          path: .flatpak-builder/downloads
+          key: wrapper-ubuntu26-x64-${{ hashFiles('shared-ci/desktop/platform.env') }}-${{ fromJSON(needs.plan.outputs.config).libraries }}
+      - name: Build from authenticated upstream
+        if: steps.select.outputs.exists == 'false' && inputs.withdraw == ''
+        timeout-minutes: 30
+        env:
+          VERSION: ${{ steps.vendor.outputs.version }}
+          RPM_SHA: ${{ steps.vendor.outputs.rpm_sha }}
+          MANIFEST: ${{ fromJSON(needs.plan.outputs.config).manifest }}
+        run: |
+          python3 shared-ci/ci/project.py run prepare
+          flatpak-builder --user --force-clean --repo=unsigned build_dir "$MANIFEST"
+      - name: Restore only the verified fallback
+        if: inputs.withdraw != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GOOD: ${{ steps.select.outputs.good_digest }}
+          KEY: ${{ fromJSON(needs.plan.outputs.config).key }}
+        run: |
+          gh release download "$FALLBACK" -p "$TITLE.flatpak"
+          echo "$GOOD  $TITLE.flatpak" | sha256sum -c -
+          ostree --repo=unsigned init --mode=archive-z2
+          flatpak build-import-bundle unsigned "$TITLE.flatpak"
+          ostree --repo=unsigned remote add --gpg-import="$KEY" trusted "file://$PWD/unsigned"
+          ostree --repo=unsigned show --gpg-verify-remote=trusted "app/$APP/x86_64/master" | grep 'Good signature'
+      - id: bundle
+        if: steps.select.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          ref="app/$APP/x86_64/master"
+          flatpak remote-add --user --no-gpg-verify candidate "file://$PWD/unsigned"
+          flatpak install --user --noninteractive -y candidate "$ref"
+          test "$(flatpak info --user --show-commit "$APP")" = "$(ostree --repo=unsigned rev-parse "$ref")"
+          python3 shared-ci/ci/project.py run test
+          tar -cf candidate.tar unsigned/objects unsigned/refs/heads/app
+          echo "digest=$(sha256sum candidate.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.bundle.outputs.digest != ''
+        with:
+          name: unsigned-${{ github.sha }}
+          path: candidate.tar
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+  scan:
+    needs: [plan, build]
+    if: needs.build.outputs.bundle_sha != ''
+    permissions: {contents: read}
+    uses: ./.github/workflows/trivy.yml
+    with:
+      source_sha: ${{ github.sha }}
+      revision: ${{ fromJSON(needs.plan.outputs.config).revision }}
+      gate: release
+      extended: true
+  sign:
+    needs: [plan, build, scan]
+    if: always() && !cancelled() && needs.build.result == 'success' && needs.scan.result == 'success' && needs.scan.outputs.source_sha == github.sha
+    runs-on: ubuntu-26.04
+    permissions: {contents: read}
+    outputs:
+      commit: ${{ steps.sign.outputs.commit }}
+    env:
+      APP: ${{ fromJSON(needs.plan.outputs.config).app }}
+      TITLE: ${{ fromJSON(needs.plan.outputs.config).title }}
+      URL: ${{ fromJSON(needs.plan.outputs.config).url }}
+      REMOTE: ${{ fromJSON(needs.plan.outputs.config).remote }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ fromJSON(needs.plan.outputs.config).revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.sha }}
+          digest-mismatch: error
+      - run: bash desktop/wrapper.sh verify
+        env:
+          DIGEST: ${{ needs.build.outputs.bundle_sha }}
+          GH_TOKEN: ${{ github.token }}
+          KEY_PATH: ${{ fromJSON(needs.plan.outputs.config).key }}
+          KEY_SHA: ${{ fromJSON(needs.plan.outputs.config).key_sha }}
+      - id: history
+        run: bash desktop/wrapper.sh history
+        env:
+          HAS_RELEASE: ${{ fromJSON(needs.build.outputs.state).has_release }}
+      - id: sign
+        run: bash desktop/wrapper.sh sign
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+      - run: bash desktop/wrapper.sh install
+        env:
+          EXISTING_REPO: ${{ steps.history.outputs.existing }}
+      - run: |
+          python3 desktop/wrapper-index.py
+          sha256sum "$TITLE.flatpak" "$APP.flatpakref" > SHA256SUMS
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: inputs.publish
+        with:
+          path: public_repo
+          include-hidden-files: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            *.flatpak
+            *.flatpakref
+            SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+  deploy:
+    needs: [plan, build, sign]
+    if: inputs.publish && needs.sign.outputs.commit != ''
+    runs-on: ubuntu-26.04
+    permissions: {contents: read, pages: write, id-token: write}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Confirm current source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BAD: ${{ inputs.withdraw }}
+          TITLE: ${{ fromJSON(needs.plan.outputs.config).title }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if [[ -n "$BAD" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg file "$TITLE.flatpak" --arg digest "sha256:$BAD" 'any(.assets[]; .name==$file and .digest==$digest)'
+          fi
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  publish:
+    needs: [plan, build, sign, deploy]
+    runs-on: ubuntu-26.04
+    permissions: {contents: write}
+    env:
+      APP: ${{ fromJSON(needs.plan.outputs.config).app }}
+      TITLE: ${{ fromJSON(needs.plan.outputs.config).title }}
+      URL: ${{ fromJSON(needs.plan.outputs.config).url }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ fromJSON(needs.plan.outputs.config).revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          digest-mismatch: error
+      - name: Verify live installation
+        env:
+          EXPECTED: ${{ needs.sign.outputs.commit }}
+        run: |
+          sha256sum --check SHA256SUMS
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          bash desktop/wrapper.sh public
+      - if: inputs.withdraw != ''
+        run: python3 ci/wrapper.py withdraw
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WITHDRAW: ${{ inputs.withdraw }}
+          FALLBACK: ${{ inputs.fallback }}
+          GOOD_ID: ${{ fromJSON(needs.build.outputs.state).good_id }}
+          GOOD_DIGEST: ${{ fromJSON(needs.build.outputs.state).good_digest }}
+          BAD_ID: ${{ fromJSON(needs.build.outputs.state).bad_id }}
+          BAD_TAG: ${{ fromJSON(needs.build.outputs.state).bad_tag }}
+      - name: Publish the release
+        if: inputs.withdraw == ''
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          target_commitish: ${{ github.sha }}
+          tag_name: v${{ needs.build.outputs.version }}
+          name: ${{ env.TITLE }} v${{ needs.build.outputs.version }}
+          body: |
+            `${{ env.TITLE }}.flatpak` содержит клиент. Для первой установки может понадобиться загрузка среды выполнения Flatpak.
+
+            `${{ env.APP }}.flatpakref` подключает источник обновлений. Для обновления используй `flatpak update`.
+
+            [Исходники этой сборки](https://github.com/${{ github.repository }}/tree/${{ github.sha }}) · [Проверки](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            RPM SHA256 `${{ needs.build.outputs.rpm_sha }}`
+            <!-- max ${{ needs.build.outputs.rpm_sha }} ${{ fromJSON(needs.plan.outputs.config).wrapper }} -->
+          files: |
+            ${{ env.TITLE }}.flatpak
+            ${{ env.APP }}.flatpakref
+            SHA256SUMS
+          fail_on_unmatched_files: true
+          preserve_order: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify published bytes
+        if: inputs.withdraw == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > published.json
+          jq -e --arg tag "$TAG" '.tag_name==$tag and (.draft|not)' published.json
+          for file in "$TITLE.flatpak" "$APP.flatpakref" SHA256SUMS; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --arg digest "$digest" 'any(.assets[]; .name==$name and .digest==$digest)' published.json
+          done

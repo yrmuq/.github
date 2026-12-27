@@ -220,3 +220,15 @@
 | `CI-APT-012` | A rebuilt image still has pending package upgrades. Check the package step and mirror freshness. |
 | `CI-PROFILE-042` | Development desktop packages need numbering, a stable title and a separate application ID. |
 | `CI-DESKTOP-008` | The packaged desktop launcher has the wrong channel name. |
+| `CI-WRAP-001` | An externally versioned wrapper must declare only x86_64 Flatpak and vendor commands. |
+| `CI-WRAP-002` | Manifest, runtime, update URL, libraries or pinned key differ from the profile. |
+| `CI-WRAP-003` | The update URL does not belong to this repository. |
+| `CI-WRAP-004` | The vendor package or wrapper fingerprint is invalid. |
+| `CI-WRAP-005` | The vendor version does not have four numeric parts. |
+| `CI-WRAP-006` | The requested withdrawal does not identify a current bundle and distinct fallback. |
+| `CI-WRAP-007` | The daily build encountered a withdrawn version. Verify a fix before manual publication. |
+| `CI-WRAP-008` | The fallback changed after verification. |
+| `CI-WRAP-009` | The latest bundle changed before withdrawal. |
+| `CI-WRAP-010` | The verified fallback is not the latest public release. |
+| `CI-WRAP-011` | The release selected for removal changed during recovery. |
+| `CI-WRAP-012` | The named Flatpak operation failed at the reported command. |

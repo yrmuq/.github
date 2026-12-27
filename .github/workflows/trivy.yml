@@ -9,6 +9,7 @@ on:
         default: false
       gate: {type: string, default: report}
       revision: {type: string, default: main}
+      extended: {type: boolean, default: false}
       android: {type: boolean, default: false}
       cargo:
         type: boolean
@@ -120,7 +121,7 @@ jobs:
         with:
           scan-type: fs
           scan-ref: scan-target
-          scanners: vuln
+          scanners: ${{ inputs.extended && 'vuln,misconfig,secret' || 'vuln' }}
           format: json
           list-all-pkgs: 'true'
           cache: 'false'
@@ -168,6 +169,12 @@ jobs:
             export ALLOW_EMPTY=true
           fi
           node shared-ci/security/report.mjs "$MODE" "$report" "$SCAN_SHA" "$report/findings.json"
+      - name: Block serious secret and configuration findings
+        if: inputs.extended && inputs.gate != 'report'
+        run: |
+          jq -e '[.Results[]? | (.Secrets[]?, .Misconfigurations[]?) |
+            select((.Status // "FAIL") == "FAIL" and (.Severity == "HIGH" or .Severity == "CRITICAL"))] |
+            length == 0' "$RUNNER_TEMP/trivy-report/trivy.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.target.outputs.sha != ''
         with:

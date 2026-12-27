@@ -11,7 +11,7 @@ import sys
 IGNORED = ['README.md', 'VERSION', '.trivyignore.yaml', 'renovate.json',
            '.github/**', 'docs/**', 'chit/**', 'assets/**']
 PROGRAM_PATHS = ('.', *(':(exclude)' + item for item in IGNORED))
-PROFILES = {'android', 'desktop', 'cli', 'web', 'docker', 'library', 'infrastructure', 'documentation'}
+PROFILES = {'flatpak-wrapper', 'android', 'desktop', 'cli', 'web', 'docker', 'library', 'infrastructure', 'documentation'}
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -90,6 +90,24 @@ def validate(p):
             require(re.fullmatch('[a-f0-9]{64}',a[channel]['certificate']) and
                     re.fullmatch('[a-zA-Z0-9_-]+',a[channel]['alias']), 'CI-PROFILE-012: Android signing identity')
         require(a['dev']['certificate']!=a['release']['certificate'], 'CI-PROFILE-013: Separate signing identities')
+        return
+    if p['profile'] == 'flatpak-wrapper':
+        d = p['desktop']
+        require(p['architectures'] == ['x86_64'] and p['formats'] == ['flatpak']
+                and not p['versions'] and p['ecosystem'] == 'rpm'
+                and {'resolve', 'prepare', 'test'} <= commands.keys()
+                and d['manifest'] in p['inputs'] and d['libraries'] not in p['inputs'],
+                'CI-WRAP-001: Expected a single externally versioned Flatpak')
+        m = yaml(local(d['manifest']))
+        require(m['app-id'] == p['id'] and m['runtime'] == 'org.freedesktop.Platform'
+                and f"FREEDESKTOP_RUNTIME={m['runtime-version']}" in
+                (ROOT/'desktop/platform.env').read_text().splitlines()
+                and d['libraries'] in m['modules'] and local(d['libraries'])
+                and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', value)
+                        for value in (d['remote'], d['manifest'], d['libraries']))
+                and re.fullmatch(r'https://[a-zA-Z0-9.-]+[.]github[.]io/[a-zA-Z0-9_-]+/', d['url'])
+                and hashlib.sha256(local(d['key']).read_bytes()).hexdigest() == d['key_sha256'],
+                'CI-WRAP-002: Invalid manifest, platform, update URL or key')
         return
     require('x86_64' in p['architectures'] and p['formats'] and p['versions'], 'CI-PROFILE-014: Missing distribution')
     if p['profile'] == 'desktop':

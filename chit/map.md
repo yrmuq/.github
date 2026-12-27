@@ -27,3 +27,4 @@
 - `docs/errors.md` — permanent error codes for shared workflows and distribution checks.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.
 - `desktop/coexist.sh` checks opt-in desktop identities, launchers and stable state through installation, replacement and removal of the test package.
+- `ci/wrapper.py`, `desktop/wrapper.sh` and `flatpak-wrapper.yml` handle vendor-versioned Flatpaks with a single stable channel, including verified rollback. `desktop/wrapper-index.py` renders the update directory.

@@ -18,3 +18,7 @@
 - Rebuild AppStream from the verified stable apps. Unchanged catalog commits can retain an obsolete signature after a key rotation. Keep this until Flatpak refreshes signatures for unchanged catalog data.
 
 - Include the reserved tag and target commit on every release draft update. GitHub has returned an `untagged-*` placeholder after a body-only update. Keep the explicit fields until GitHub reliably preserves both.
+
+## External Compatibility Constraints
+
+- A vendor-versioned Flatpak can have multiple wrapper builds at one tag. Match the package and wrapper fingerprints before skipping a scheduled build. Keep the existing download names and signed update origin.
