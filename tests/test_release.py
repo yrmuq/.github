@@ -230,6 +230,52 @@ class Release(unittest.TestCase):
                     version.check()
             version.check()
 
+    def test_interrupted_reservations_resume_only_in_the_original_run(self):
+        release.prepare(self.project)
+        complete = self.records.pop()
+        state = release.draft_state(complete)
+        git('fetch','-q','--tags','origin')
+        git('switch','--detach','-q',self.head)
+        with patch.dict(os.environ,GITHUB_RUN_ATTEMPT='2'):
+            with patch.dict(os.environ,GITHUB_RUN_ID='2'), self.assertRaisesRegex(ValueError,'CI-PUBLISH-017'):
+                release.prepare(self.project)
+            self.assertEqual(len(self.records),1)
+            release.prepare(self.project)
+            self.assertEqual(release.draft_state(self.records[-1]),state)
+            draft = self.records[-1]
+            initial = dict(state)
+            del initial['id']
+            draft.update(body=json.dumps(initial), assets=[], prerelease=False, author=dict(login='other'))
+            with self.assertRaisesRegex(ValueError,'CI-PUBLISH-039'):
+                release.prepare(self.project)
+            draft['author']['login']='github-actions[bot]'
+            release.prepare(self.project)
+            self.assertEqual(release.draft_state(draft),state)
+            self.assertEqual(len(self.records),2)
+
+    def test_owner_security_approval_requires_the_exact_commit_and_advisory(self):
+        approval = dict(commit_id=self.head, author_association='OWNER', user=dict(login='test'),
+                        body=f'Approve security patch {self.head} CVE-2026-1234')
+        for change in (None, {}, dict(body='security fix'), dict(user=dict(login='someone')),
+                       dict(commit_id='f'*40), dict(author_association='CONTRIBUTOR')):
+            def api(path):
+                if path.endswith('/pulls'):
+                    return []
+                self.assertIn(f'commits/{self.head}/comments', path)
+                return [] if change is None else [dict(approval, **change)]
+            with self.subTest(change=change), patch.object(release,'api',side_effect=api):
+                self.assertEqual(release.weekly('v1.0.0',self.head),change == {})
+
+    def test_stable_metainfo_uses_reservation_date(self):
+        file=Path('app.metainfo.xml')
+        self.project['id']='demo'
+        file.write_text('<component><id>demo</id><releases></releases></component>')
+        self.project['versions'].append(str(file))
+        release.prepare(self.project)
+        state=release.draft_state(self.records[-1])
+        self.assertIn(f'<release version="1.0.1" date="{state["date"]}"/>',file.read_text())
+        self.assertEqual(release.reservation_at(state['commit'])['date'],state['date'])
+
     def test_weekly_rejects_orphan_reservations(self):
         git('tag','reserved/patch/'+self.head+'/v1.0.1')
         release.prepare(self.project)

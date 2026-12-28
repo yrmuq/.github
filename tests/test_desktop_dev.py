@@ -117,9 +117,53 @@ class Desktop(unittest.TestCase):
             self.assertTrue(images[name]['image'].startswith(f'{name}:{tag}@'))
             self.assertRegex(images[name]['image'], r'@sha256:[0-9a-f]{64}$')
         build = project.yaml(workflows / 'packages.yml')['jobs']['build']
-        self.assertIn("inputs.mode == 'dev'", build['concurrency']['cancel-in-progress'])
+        self.assertFalse(build['concurrency']['cancel-in-progress'])
+        checks = [i for i, step in enumerate(build['steps']) if step.get('name','').startswith('Stop superseded')]
+        transfer = next(i for i, step in enumerate(build['steps']) if 'upload-artifact' in step.get('uses',''))
+        self.assertEqual(len(checks), 2)
+        self.assertEqual(checks[-1], transfer-1)
+        smoke = project.yaml(workflows / 'packages.yml')['jobs']['smoke']
+        self.assertIn("!contains(inputs.reused, 'appimage')", smoke['if'])
+        for step in build['steps']:
+            if 'actions/cache' in step.get('uses',''):
+                self.assertNotIn('target', step['with']['path'].splitlines())
         publish = project.yaml(workflows / 'dev-draft.yml')['jobs']['publish']
         self.assertNotIn('cancel-in-progress', publish['concurrency'])
+
+    def test_isolation_paths_and_fixture_values(self):
+        settings = {'area':'data', 'dev_config':'test/config', 'stable':{'language':'ru'}, 'dev':{'language':'en'}}
+        desktop = dict(config='prod/config', dev_id='demo.Dev', settings=settings)
+        project.validate_settings(desktop)
+        for key, value in [('area','tmp'),('dev_config','/outside'),('dev_config','../config'),
+                           ('dev_config','prod/config'),('dev',{}),('dev',settings['stable'])]:
+            with self.assertRaises(ValueError):
+                project.validate_settings(dict(desktop,settings=dict(settings, **{key:value})))
+
+    def test_desktop_contract_and_maintenance_only_pull_request(self):
+        base = 'a'*40
+        profile = dict(profile='desktop', ecosystem='cargo', name='Demo', id='example.demo',
+                       desktop={}, architectures=['x86_64'], formats=['appimage','flatpak'], inputs=[])
+        root=Path('.github/workflows')
+        root.mkdir(parents=True,exist_ok=True)
+        Path('.github/project.yml').write_text('profile: desktop')
+        dev = {'branches':['dev'], 'paths-ignore':project.IGNORED}
+        scan = {'schedule':[{'cron':'0 9 * * 5'}]}
+        values = {'app':'Demo','app_id':'example.demo'}
+        workflows = {'dev':{'on':{'push':dev}},'release':{'on':{'schedule':[{'cron':'0 17 * * 5'}]}},
+                     'trivy':{'on':scan},'verify-packages':{'jobs':{'verify':{'with':values,
+                         'uses':'yrmuq/.github/.github/workflows/verify-packages.yml@main'}}}}
+        for name in workflows:
+            (root/(name+'.yml')).touch()
+        with patch.object(project,'yaml',side_effect=lambda path: workflows[Path(path).stem]), \
+             patch.object(project,'git',return_value=base), patch.object(project,'output'), \
+             patch.dict(os.environ,MODE='check', GITHUB_EVENT_NAME='pull_request', PR_BASE=base):
+            with patch.object(project,'changed',return_value=False):
+                self.assertEqual(project.plan(profile),[])
+            with patch.object(project,'changed',return_value=True):
+                self.assertEqual(project.plan(profile),profile['formats'])
+            for data, key in [(dev,'branches'),(scan,'schedule'),(values,'app_id'),(values,'app')]:
+                with patch.dict(data,{key:'incorrect'}), self.assertRaises(ValueError):
+                    project.plan(profile)
 
     def test_isolated_desktop_contract(self):
         p = dict(self.p, inputs=[], formats=['flatpak', 'appimage'],

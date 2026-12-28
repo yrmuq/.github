@@ -123,9 +123,17 @@ Existing separate report jobs and explicit variant and architecture lists are al
 
 Use [docker-release.yml](.github/workflows/docker-release.yml) for stable releases and [docker-recover.yml](.github/workflows/docker-recover.yml) for crash investigations. GHCR publication requires the repository to have write access and the resulting package to permit anonymous pulls.
 
+### Desktop settings checks
+
+For applications that save settings on normal exit, add `desktop.settings` alongside the existing stable `desktop.config` path. Set `area` to `data` or `config` and `dev_config` to the separate development path. Give `stable` and `dev` the same string keys with different values. The test reads a JSON string map or a compatible RON string map after closing the application. When a previous package is available, the test also checks replacement of that build.
+
+### Weekly security fixes
+
+A scheduled release checks each program change since the last stable version. For a manually reviewed security fix, the repository owner can approve the exact final commit on GitHub with a commit comment in the form `Approve security patch <full-commit-SHA> <advisory-ID>`. Use a CVE or GHSA identifier. Direct commits must have one parent. For merged pull requests the final tree must match the reviewed head in the same repository. All release scans still apply.
+
 ### Recovery
 
-[Recovery](.github/workflows/recover.yml) requires the exact unpublished draft ID and version commit for cancellation. Automatic withdrawal requires two independent crash reproductions against the same published digest. Ambiguous failures and unavailable baselines require investigation. Preserve the Git tag of a withdrawn version.
+[Recovery](.github/workflows/recover.yml) requires the exact unpublished draft ID and version commit for cancellation. If only the reservation tag exists, use ID `0` with that exact version commit. Cancellation checks the original run before freeing an incomplete reservation. Retrying the original run restores the saved version and date. Automatic withdrawal requires two independent crash reproductions against the same published digest and, on desktop, the original display server. Ambiguous failures and unavailable baselines require investigation. Preserve the Git tag of a withdrawn version.
 
 ---
 

@@ -49,6 +49,7 @@ jobs:
           image=$(yq -er '.services[strenv(SMOKE_IMAGE)].image' shared-ci/desktop/compose.yaml)
           [[ "$image" =~ ^${SMOKE_IMAGE}:[0-9.]+@sha256:[0-9a-f]{64}$ ]]
           X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)
-          export X11_TITLE
-          docker run -e X11_TITLE --rm --mount "type=bind,src=$PWD,dst=/src,readonly" \
+          CLEAN_CLOSE=$(yq -r '.desktop.settings != null' .github/project.yml)
+          export X11_TITLE CLEAN_CLOSE
+          docker run -e X11_TITLE -e CLEAN_CLOSE --rm --mount "type=bind,src=$PWD,dst=/src,readonly" \
             --workdir /src "$image" sh "$script" "$SESSION"

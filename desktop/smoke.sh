@@ -1,20 +1,20 @@
 #!/bin/sh
 set -eu
 session=${1:?display server required}
-set -- "$PWD"/dist/*-$(uname -m).AppImage
+set -- "$PWD"/dist/*-"$(uname -m)".AppImage
 test "$#" = 1 && test -f "$1" || { echo "CI-DESKTOP-006: Expected one AppImage" >&2; exit 1; }
 package=$1
 . /etc/os-release
 case "$ID" in
     ubuntu)
         apt-get update -qq
-        apt-get install -y --no-install-recommends dbus-daemon labwc weston xvfb xauth x11-utils \
+        apt-get install -y --no-install-recommends dbus-daemon labwc weston wlrctl python3 xvfb xauth x11-utils \
             libgl1 libegl1 libopengl0 libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libvulkan1 libfontconfig1 \
             libwayland-client0 libx11-6 libxcb1 libxcursor1 libxi6 libxrandr2 libfreetype6 zlib1g fonts-dejavu-core \
             pipewire libjack-jackd2-0 libasound2t64 libusb-1.0-0
         ;;
     fedora)
-        dnf install -y dbus-daemon labwc weston xorg-x11-server-Xvfb xorg-x11-xauth xwininfo \
+        dnf install -y dbus-daemon labwc weston wlrctl python3 xorg-x11-server-Xvfb xorg-x11-xauth xwininfo \
             libglvnd-opengl libglvnd-glx libglvnd-egl mesa-dri-drivers mesa-libEGL vulkan-loader fontconfig \
             libwayland-client libX11 libxcb libXcursor libXi libXrandr freetype zlib-ng-compat dejavu-sans-fonts \
             pipewire-libs pipewire-jack-audio-connection-kit-libs alsa-lib libusb1

@@ -2,12 +2,12 @@
 
 - `.github/workflows/` — reusable GitHub Actions entry points and repository validation.
 - `ci/project.py` — project profiles, validation, source filters, Docker targets, image report coverage and build commands.
-- `ci/assets.py` — verified desktop artifact reuse, draft transfers and conservative cleanup.
+- `ci/assets.py` — verified desktop artifact reuse, draft transfers, previous development builds for replacement testing and conservative cleanup.
 - `desktop/` — Linux package checks, native sessions, pinned Flatpak signing key transitions and fresh installation and upgrade checks during recovery.
 - `default.json` — shared Renovate policy.
 - `security/` — source evidence, vulnerability coverage, release checks and weekly exceptions.
 - `tests/` — Ubuntu cache selection and package-only releases, Docker report coverage, shared Node.js versions, desktop draft naming and reuse, Flatpak history, vendor release identity and withdrawal, release, Renovate and Trivy regression cases.
-- `ci/release.py` — shared development numbering, source eligibility, versions, reservations, staging, publication and recovery.
+- `ci/release.py` — shared development numbering, source eligibility, versions, reservations stored in version commits and drafts, security approvals, staging, publication and recovery.
 - `ci/npm-publish.sh` — idempotent npm Trusted Publisher upload and integrity verification.
 - `ci/npm_recovery.py` — verifies the original release run, latest tag, assets and package identity before resuming only npm publication.
 - `ci/version.py` — independently reproduce the version-only tree before protected promotion.
@@ -15,7 +15,7 @@
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/ubuntu.py` and `ubuntu.yml` — published image selection, native package checks and per-target cache refresh decisions.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
-- `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks before rollback.
+- `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks in the original display session before rollback.
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
 - `ci/companion.py` and the companion workflow coordinate numbered Docker and client builds, verify retained artifacts and isolate APK signing.
@@ -28,3 +28,6 @@
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.
 - `desktop/coexist.sh` checks opt-in desktop identities, launchers and stable state through installation, replacement and removal of the test package.
 - `ci/wrapper.py`, `desktop/wrapper.sh` and `flatpak-wrapper.yml` handle vendor-versioned Flatpaks with a single stable channel, including verified rollback. `desktop/wrapper-index.py` renders the update directory.
+- `desktop/settings.sh` locates, seeds and checks application settings for desktop profiles that declare channel-specific values.
+- `desktop/gui.sh` checks native launch stability and uses `desktop/close-x11.py` or the Wayland compositor to request a normal application exit.
+- `desktop/tagged-flatpak.sh` verifies the immutable release bundle against its recorded commit before separately checking the current channel.

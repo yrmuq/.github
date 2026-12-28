@@ -77,33 +77,75 @@ else
     set -- "$package"
 fi
 
-"$@" --window > "$gui_test_dir/app.log" 2>&1 &
-app_pid=$!
-i=0
-while kill -0 "$app_pid" 2>/dev/null && [ "$i" -lt 100 ]; do
+log="$gui_test_dir/app.log"
+fail() {
+    echo "$1" >&2
+    tail -n 120 "$log" >&2
+    if ! kill -0 "$app_pid" 2>/dev/null; then
+        status=0
+        wait "$app_pid" || status=$?
+        app_pid=
+        case "$status" in 134|139) exit "$status" ;; esac
+    fi
+    exit 1
+}
+check_log() {
+    if grep -Ei 'error while loading shared libraries|symbol lookup error|undefined symbol|libGL error|MESA: error|MESA-LOADER: failed|Fontconfig error|failed to load driver|cannot open display|could not connect to (the )?(display|Wayland)|X connection .* broken' "$log" >&2; then
+        echo 'CI-DESKTOP-010: Application reported a native runtime error' >&2
+        exit 1
+    fi
+}
+rendered() {
     if [ "$session" = wayland ]; then
-        if grep -Eq 'wl_surface[^.]*\.attach\(wl_buffer' "$gui_test_dir/app.log"; then
-            printf '%s rendered a native Wayland surface\n' "$format"
-            exit 0
-        fi
+        grep -Eq 'wl_surface[^.]*\.attach\(wl_buffer' "$log"
     else
         expected=${X11_TITLE:?expected X11 title}
         if [ "${EXACT_TITLE:-}" = true ]; then expected="\"$expected\""; fi
-        if xwininfo -root -tree | grep -Fq "$expected"; then
-            printf '%s opened a native X11 window\n' "$format"
-            exit 0
-        fi
+        window=$(xwininfo -root -tree | awk -v title="$expected" '$1 ~ /^0x/ && index($0,title) && !found {print $1; found=1}')
+        [ -n "$window" ]
     fi
+}
+
+"$@" --window > "$log" 2>&1 &
+app_pid=$!
+i=0
+until rendered; do
+    kill -0 "$app_pid" 2>/dev/null || fail "CI-DESKTOP-003: Native launch failed"
     i=$((i + 1))
+    [ "$i" -lt 100 ] || fail "CI-DESKTOP-002: $format did not render on $session"
     sleep 0.25
 done
-echo "CI-DESKTOP-003: Native launch failed" >&2
-cat "$gui_test_dir/app.log" >&2
-if ! kill -0 "$app_pid" 2>/dev/null; then
+sleep 3
+if ! kill -0 "$app_pid" 2>/dev/null || ! rendered; then
+    fail "CI-DESKTOP-009: $format did not stay open on $session"
+fi
+check_log
+# Opt in only for applications that exit on a normal window close.
+if [ -z "${CLEAN_CLOSE:-}" ] && command -v yq >/dev/null 2>&1 && [ -f .github/project.yml ]; then
+    CLEAN_CLOSE=$(yq -r '.desktop.settings != null' .github/project.yml)
+fi
+if [ "${CLEAN_CLOSE:-false}" = true ]; then
+    if [ "$session" = wayland ]; then
+        unset WAYLAND_DEBUG
+        timeout 5 wlrctl toplevel close || fail 'CI-DESKTOP-011: Wayland close failed'
+    else
+        python3 "$(dirname "$0")/close-x11.py" "$window" || fail 'CI-DESKTOP-011: X11 close failed'
+    fi
+    i=0
+    while kill -0 "$app_pid" 2>/dev/null; do
+        i=$((i + 1))
+        [ "$i" -lt 40 ] || fail 'CI-DESKTOP-011: Application did not quit after close'
+        sleep 0.25
+    done
     status=0
     wait "$app_pid" || status=$?
     app_pid=
-    case "$status" in 134|139) exit "$status" ;; esac
+    if [ "$status" != 0 ]; then
+        tail -n 120 "$log" >&2
+        echo "CI-DESKTOP-011: Application exited with status $status" >&2
+        case "$status" in 134|139) exit "$status" ;; esac
+        exit 1
+    fi
+    check_log
 fi
-echo "CI-DESKTOP-002: $format did not render on $session" >&2
-exit 1
+printf '%s rendered on %s and passed the native launch check\n' "$format" "$session"

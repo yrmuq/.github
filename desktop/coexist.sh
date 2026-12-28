@@ -24,6 +24,9 @@ if [[ -s "$work/releases" ]]; then
     prior=true
 fi
 unset GH_TOKEN
+source shared-ci/desktop/settings.sh
+persistent=false
+if settings_enabled; then persistent=true; fi
 sh shared-ci/desktop/install.sh xvfb xauth x11-utils dbus-daemon
 launch() {
     X11_TITLE="$1" EXACT_TITLE=true dbus-run-session -- xvfb-run -a sh shared-ci/desktop/gui.sh "$FORMAT" x11 "$2"
@@ -35,6 +38,8 @@ if [[ "$FORMAT" == appimage ]]; then
     export XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
     mkdir -p "$XDG_DATA_HOME/applications"
     state="$XDG_DATA_HOME/$config"
+    stable_target="$work/$stable/app"
+    dev_target="$work/$dev/app"
     install_image() {
         local image=$1 id=$2 label=$3 dir="$work/$2"
         mkdir -p "$dir"
@@ -50,6 +55,8 @@ if [[ "$FORMAT" == appimage ]]; then
     fi
 else
     state="$HOME/.var/app/$stable/data/$config"
+    stable_target="$stable//stable"
+    dev_target="$dev//test"
     if $prior; then
         flatpak install --user --noninteractive --bundle "$previous"
         stable_path=$(flatpak info --user --show-location "$stable//stable")
@@ -58,33 +65,61 @@ else
         flatpak info --user --show-commit "$stable//stable" > "$work/baseline"
     fi
 fi
+if $persistent; then
+    state=$(settings_path "$FORMAT" stable "$stable")
+    dev_state=$(settings_path "$FORMAT" dev "$dev")
+    if $prior; then
+        settings_seed "$state" stable
+        launch "$title" "$stable_target"
+        settings_check "$state" stable
+    fi
+fi
 if $prior; then
     mkdir -p "$(dirname "$state")"
     printf 'stable-%s\n' "$RANDOM" > "$state.coexist"
     sha256sum "$state.coexist" > "$work/state"
     if [[ -f "$state" ]]; then sha256sum "$state" >> "$work/state"; fi
 fi
-for phase in install replace; do
-    if [[ "$FORMAT" == appimage ]]; then
-        install_image "$candidate" "$dev" "$title dev"
-        launch "$title dev" "$work/$dev/app"
+packages=("$candidate")
+baseline="$RUNNER_TEMP/desktop-baseline/$FORMAT"
+if $persistent; then
+    if [[ -s "$baseline" ]] && ! cmp -s "$baseline" "$candidate"; then
+        packages=("$baseline" "$candidate")
     else
-        flatpak install --user --noninteractive --reinstall --bundle "$candidate"
+        echo "::notice::No distinct earlier $FORMAT build available. Testing a fresh installation and restart."
+    fi
+else
+    packages=("$candidate" "$candidate")
+fi
+for i in "${!packages[@]}"; do
+    if [[ "$FORMAT" == appimage ]]; then
+        install_image "${packages[$i]}" "$dev" "$title dev"
+    else
+        flatpak install --user --noninteractive --reinstall --bundle "${packages[$i]}"
         location=$(flatpak info --user --show-location "$dev//test")
         launcher "$location/files/share/applications/$dev.desktop" "$title dev"
-        launch "$title dev" "$dev//test"
+    fi
+    if $persistent && (( i > 0 )); then settings_check "$dev_state" dev; fi
+    launch "$title dev" "$dev_target"
+    if $persistent; then
+        if (( i == 0 )); then
+            settings_seed "$dev_state" dev
+            launch "$title dev" "$dev_target"
+        fi
+        settings_check "$dev_state" dev
     fi
     if $prior; then sha256sum -c "$work/state"; fi
 done
 if [[ "$FORMAT" == appimage ]]; then
     rm "$work/$dev/app" "$XDG_DATA_HOME/applications/$dev.desktop"
-    if $prior; then sha256sum -c "$work/baseline"; launch "$title" "$work/$stable/app"; fi
+    if $prior; then sha256sum -c "$work/baseline"; fi
 else
     flatpak uninstall --user --noninteractive "$dev//test"
-    if $prior; then
-        flatpak info --user --show-commit "$stable//stable" | cmp "$work/baseline" -
-        launch "$title" "$stable//stable"
-        flatpak uninstall --user --noninteractive "$stable//stable"
-    fi
+    if $prior; then flatpak info --user --show-commit "$stable//stable" | cmp "$work/baseline" -; fi
 fi
-if $prior; then sha256sum -c "$work/state"; fi
+if $prior; then
+    sha256sum -c "$work/state"
+    launch "$title" "$stable_target"
+    if $persistent; then settings_check "$state" stable; else sha256sum -c "$work/state"; fi
+    if [[ $FORMAT == flatpak ]]; then flatpak uninstall --user --noninteractive "$stable//stable"; fi
+fi

@@ -12,6 +12,8 @@
 
 - Preserve each Ubuntu refresh decision in the reservation so a retry uses the original package plan even after a mirror changes.
 - Inherit the published package cache key on later builds to avoid selecting a layer from before the refresh.
+- Recover an incomplete draft only from the same run and the matching reservation in the version commit. Retain the original date so a retry after midnight reproduces the same tree.
+- Match both the package and display server in crash confirmations. A successful X11 launch cannot verify a Wayland failure.
 
 ## Compatibility Workarounds
 

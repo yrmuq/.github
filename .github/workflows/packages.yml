@@ -5,6 +5,7 @@ on:
       source: {type: string, required: true}
       revision: {type: string, required: true}
       reused: {type: string, default: ''}
+      baseline: {type: string, default: ''}
       dev_version: {type: string, default: ''}
       mode: {type: string, required: true}
       targets: {type: string, required: true}
@@ -22,7 +23,7 @@ jobs:
     timeout-minutes: 85
     concurrency:
       group: package-${{ inputs.mode }}-${{ github.ref }}-${{ matrix.arch }}-${{ matrix.format }}
-      cancel-in-progress: ${{ inputs.mode == 'check' || inputs.mode == 'dev' }}
+      cancel-in-progress: false
     env:
       DEV_VERSION: ${{ inputs.dev_version }}
       ARCH: ${{ matrix.arch }}
@@ -49,6 +50,18 @@ jobs:
             echo "X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)" >> "$GITHUB_ENV"
           fi
           cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
+      - name: Stop superseded work before build
+        if: inputs.mode == 'dev' || (inputs.mode == 'check' && github.event_name == 'pull_request')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.pull_request.head.sha || inputs.source }}
+          SOURCE_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_REF" --jq .sha)
+          if [ "$current" != "$SOURCE" ]; then
+            echo '::notice::Superseded by a newer commit'
+            exit 1
+          fi
       - name: Set up Cargo projects
         id: tool
         if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.ecosystem == 'cargo'
@@ -62,8 +75,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}
+          key: cargo-deps-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: contains(inputs.reused, matrix.format) == false && matrix.format == 'flatpak'
         with:
@@ -92,6 +104,12 @@ jobs:
             flatpak)
               if [ "$CHANNEL" = test ]; then python3 shared-ci/ci/project.py run test; fi ;;
           esac
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.mode == 'dev' && contains(inputs.baseline, matrix.format)
+        with:
+          name: desktop-baseline
+          digest-mismatch: error
+          path: ${{ runner.temp }}/desktop-baseline
       - name: Check desktop channel coexistence
         if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.isolated == 'true' && inputs.mode != 'stable'
         env:
@@ -99,6 +117,18 @@ jobs:
         run: bash shared-ci/desktop/coexist.sh
       - if: contains(inputs.reused, matrix.format) == false && inputs.dev_version != ''
         run: python3 shared-ci/ci/development.py rename
+      - name: Stop superseded work before transfer
+        if: inputs.mode == 'dev' || (inputs.mode == 'check' && github.event_name == 'pull_request')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.pull_request.head.sha || inputs.source }}
+          SOURCE_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_REF" --jq .sha)
+          if [ "$current" != "$SOURCE" ]; then
+            echo '::notice::Superseded by a newer commit'
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: contains(inputs.reused, matrix.format) == false
         with:
@@ -117,7 +147,7 @@ jobs:
           overwrite: true
   smoke:
     needs: build
-    if: contains(fromJSON(inputs.targets), 'appimage')
+    if: contains(fromJSON(inputs.targets), 'appimage') && !contains(inputs.reused, 'appimage')
     uses: ./.github/workflows/appimage-smoke.yml
     with:
       artifact: package-x86_64-appimage

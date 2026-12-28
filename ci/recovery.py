@@ -6,23 +6,46 @@ import re
 import subprocess as sp
 import sys
 from assets import api, digest, digests, releases, repo
-from project import git, output, read, require, run
-from release import VERSION, draft_state, npm_versions
+from project import changed, git, output, read, require, run
+from release import VERSION, draft_state, npm_versions, reservation_at
 
 
 def cancel(rid, commit):
-    r=api(f'releases/{rid}')
-    s=draft_state(r)
-    require(r['draft'] and s and s['id']==rid and s['commit']==commit==r['target_commitish']
-            and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'CI-RECOVERY-001: Not the requested draft')
+    require(re.fullmatch('[a-f0-9]{40}',commit), 'CI-RECOVERY-002: Invalid commit')
+    if rid == 0:
+        s = reservation_at(commit)
+        require(s and not any(item['tag_name']==s['tag'] or item.get('target_commitish')==commit
+                              for item in releases()), 'CI-RECOVERY-001: Expected a tag without a draft')
+        r = None
+    else:
+        r=api(f'releases/{rid}')
+        s=draft_state(r)
+        require(r['draft'] and s and s['commit']==commit==r['target_commitish']
+                and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'CI-RECOVERY-001: Not the requested draft')
+        if 'id' not in s:
+            require(reservation_at(commit) == s and not r['assets'] and r['author']['login']=='github-actions[bot]',
+                    'CI-RECOVERY-002: Unverified incomplete draft')
+        else:
+            require(s['id']==rid,'CI-RECOVERY-001: Draft ID changed')
     ref=f"reserved/{s['mode']}/{s['source']}/{s['tag']}"
     require(s['ref']==ref and git('rev-parse',ref+'^{commit}')==commit,'CI-RECOVERY-002: Reservation mismatch')
-    require(not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying')
-            and api('git/ref/heads/main')['object']['sha']==s['source'],'CI-RECOVERY-003: Reconcile deployment first')
+    main = api('git/ref/heads/main')['object']['sha']
+    incomplete = 'id' not in s
+    unchanged = main == s['source'] or (incomplete and git('merge-base', commit, main) == s['source']
+                                        and not changed(s['source'], main))
+    require(unchanged and not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying'),
+            'CI-RECOVERY-003: Reconcile deployment first')
     original=api(f"actions/runs/{int(s['run'])}")
     require(original['status']=='completed' and original['head_sha']==s['source'] and
             original['head_branch']=='main' and original['path']=='.github/workflows/release.yml',
             'CI-RELEASE-001: Run still active or changed')
+    if incomplete:
+        # Only a run that stopped before preparation finished can leave a pristine tag.
+        jobs = api(f"actions/runs/{int(s['run'])}/jobs?filter=all&per_page=100")
+        preparations = [j for j in jobs['jobs'] if j['name'].split(' / ')[-1] == 'prepare']
+        require(len(jobs['jobs']) == jobs['total_count'] and preparations and
+                all(job['conclusion'] in ('failure','cancelled','timed_out') for job in preparations),
+                'CI-RECOVERY-025: Confirm the original run stopped before publication')
     p=read()
     require(s['tag'] not in npm_versions(p), 'CI-RELEASE-002: Version already published on npm')
     if p['profile']=='docker':
@@ -31,10 +54,14 @@ def cancel(rid, commit):
             image='ghcr.io/'+repo.lower()+('' if variant=='default' else '-'+variant)
             for tag in (s['tag'],commit):
                 require_absent(image,tag)
-    require(digests(r)==s.get('assets',{}),'CI-RECOVERY-004: Check partial uploads')
-    require(api(f'releases/{rid}')==r and not git('ls-remote','--tags','origin','refs/tags/'+s['tag'])
+    require(not r or digests(r)==s.get('assets',{}),'CI-RECOVERY-004: Check partial uploads')
+    unchanged = api(f'releases/{rid}')==r if r else not any(
+        item['tag_name']==s['tag'] or item.get('target_commitish')==commit for item in releases())
+    require(unchanged and api('git/ref/heads/main')['object']['sha'] == main
+            and not git('ls-remote','--tags','origin','refs/tags/'+s['tag'])
             and api('git/ref/tags/'+ref)['object']['sha']==commit, 'CI-RELEASE-003: Reservation changed during cancellation')
-    api(f'releases/{rid}','DELETE')
+    if r:
+        api(f'releases/{rid}','DELETE')
     api('git/refs/tags/'+ref,'DELETE')
 
 
@@ -75,7 +102,7 @@ def container_probe(record,variant):
     return result.returncode
 
 
-def probe(p,record,kind):
+def probe(p,record,kind,session=None):
     if kind=='apk':
         name=p['name']+'-'+record['tag'][1:]+'.apk'
         path=fetch(record,name,record['tag'])
@@ -94,7 +121,8 @@ def probe(p,record,kind):
     if kind=='docker':
         return container_probe(record,os.environ['IMAGE'])
     name=p['name']+'-x86_64.'+kind
-    path=fetch(record,name,record['tag'])
+    require(session in ('wayland','x11'),'CI-RECOVERY-024: Unknown display session')
+    path=fetch(record,name,record['tag']+'-'+session)
     env={k:v for k,v in os.environ.items() if not k.startswith(('GH_','GITHUB_','ACTIONS_'))}
     if kind=='flatpak':
         env['FLATPAK_USER_DIR']=str(path.parent.resolve()/'flatpak')
@@ -106,20 +134,52 @@ def probe(p,record,kind):
         env['APPIMAGE_EXTRACT_AND_RUN']='1'
     env['X11_TITLE']=p['desktop']['title']
     script=Path(__file__).resolve().parents[1]/'desktop/gui.sh'
-    target=p['id'] if kind=='flatpak' else str(path.resolve())
-    return sp.run(['dbus-run-session','--','xvfb-run','-a','sh',str(script),kind.lower(),'x11',target],
-                  env=env,timeout=60).returncode
+    target=p['id']+'//stable' if kind=='flatpak' else str(path.resolve())
+    command=['dbus-run-session','--']
+    if session=='x11':
+        command+=['xvfb-run','-a']
+    return sp.run([*command,'sh',str(script),kind.lower(),session,target],env=env,timeout=75).returncode
+
+
+def failed_launches(tag):
+    run_id = int(os.environ.get('VERIFY_RUN') or 0)
+    attempt = int(os.environ.get('VERIFY_ATTEMPT') or 0)
+    reason = 'CI-RECOVERY-023: No failed native launch in the original verification run'
+    require(run_id > 0 and attempt > 0, reason)
+    run_path = f'actions/runs/{run_id}'
+    original = api(run_path)
+    require(original['path'] == '.github/workflows/verify-packages.yml'
+            and original['event'] == 'workflow_dispatch' and original['head_branch'] == 'main'
+            and original['head_repository']['full_name'] == repo
+            and original['display_title'] == tag and original['run_attempt'] == attempt
+            and original['conclusion'] == 'failure', reason)
+    jobs = api(f'{run_path}/attempts/{attempt}/jobs?per_page=100')['jobs']
+    targets = set()
+    for job in jobs:
+        match = re.fullmatch(r'native \((appimage|flatpak), (wayland|x11)\)', job['name'].split(' / ')[-1])
+        if match and job['conclusion'] == 'failure' and any(
+                step['name'] == 'Launch without the other display server' and step['conclusion'] == 'failure'
+                for step in job['steps']):
+            targets.add(('AppImage' if match[1] == 'appimage' else 'flatpak', match[2]))
+    require(targets, reason)
+    return sorted(targets)
 
 
 def confirm(p,tag):
     evidence=select(tag)
-    for kind in {'docker':['docker'],'android':['apk']}.get(p['profile'],['AppImage','flatpak']):
-        code=probe(p,evidence['bad'],kind)
+    if p['profile']=='desktop':
+        targets=failed_launches(tag)
+    else:
+        targets=[({'docker':'docker','android':'apk'}[p['profile']], None)]
+    for kind,session in targets:
+        code=probe(p,evidence['bad'],kind,session)
         if code not in (-6,-11,134,139):
             continue
         if evidence['prior']:
-            require(probe(p,evidence['prior'],kind)==0,'CI-RECOVERY-013: No working baseline')
+            require(probe(p,evidence['prior'],kind,session)==0,'CI-RECOVERY-013: No working baseline')
         evidence.update(signal=code,kind=kind)
+        if session:
+            evidence['session']=session
         output(evidence=json.dumps(evidence,sort_keys=True))
         return
     raise ValueError('CI-RECOVERY-014: Crash not independently reproduced')
@@ -129,7 +189,10 @@ def verified():
     a,b=os.environ['FIRST'],os.environ['SECOND']
     require(a and a==b,'CI-RECOVERY-015: Inconsistent evidence')
     data=json.loads(a)
-    require(data.pop('kind') in ('AppImage','flatpak','docker','apk'),'CI-RECOVERY-016: Invalid format')
+    kind=data.pop('kind')
+    require(kind in ('AppImage','flatpak','docker','apk'),'CI-RECOVERY-016: Invalid format')
+    if kind in ('AppImage','flatpak'):
+        require(data.pop('session',None) in ('wayland','x11'),'CI-RECOVERY-024: Unknown display session')
     require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')
     require(data==select(data['bad']['tag']),'CI-RECOVERY-018: Live release changed')
     return data

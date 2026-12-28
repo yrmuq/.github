@@ -1,4 +1,5 @@
 """Version transactions. A reservation pins the source even if the default branch moves."""
+from datetime import datetime, timezone, date
 import json
 import os
 from pathlib import Path
@@ -72,7 +73,7 @@ def allocate(last, mode, occupied):
     return 'v%d.%d.%d' % v
 
 
-def update_metainfo(text, app_id, value):
+def update_metainfo(text, app_id, value, release_date=None):
     root = ET.fromstring(text)
     require(root.tag == 'component' and root.findtext('id') == app_id, 'CI-PUBLISH-006: Wrong Flatpak identity')
     require(len(root.findall('releases')) == 1 and text.count('<releases>') == 1,
@@ -82,17 +83,18 @@ def update_metainfo(text, app_id, value):
     if prior and value == prior[0]:
         return text
     require(value not in prior, 'CI-PUBLISH-009: Duplicate Flatpak version')
-    return text.replace('<releases>', f'<releases>\n    <release version="{value}"/>', 1)
+    stamp = f' date="{date.fromisoformat(release_date).isoformat()}"' if release_date else ''
+    return text.replace('<releases>', f'<releases>\n    <release version="{value}"{stamp}/>', 1)
 
 
-def write_versions(p, value):
+def write_versions(p, value, release_date=None):
     for path in p['versions']:
         f=Path(path)
         text=f.read_text()
         if f.name=='VERSION':
             text=value+'\n'
         elif f.name.endswith('.metainfo.xml') and p.get('profile') == 'desktop':
-            text = update_metainfo(text, p['id'], value)
+            text = update_metainfo(text, p['id'], value, release_date)
         elif f.name in ['Cargo.toml','Cargo.lock']:
             manifest=tomllib.loads(f.with_name('Cargo.toml').read_text())
             if 'package' in manifest:
@@ -122,10 +124,67 @@ def write_versions(p, value):
         f.write_text(text)
 
 
-def update(p, value):
-    write_versions(p, value)
+def update(p, value, reservation=None):
+    write_versions(p, value, (reservation or {}).get('date'))
     git('add','--',*p['versions'])
-    git('commit','-m','Version '+value)
+    message = ['-m', 'Reservation: '+json.dumps(reservation, sort_keys=True)] if reservation else []
+    git('commit','-m','Version '+value, *message)
+
+
+def reservation_at(commit):
+    # A tag push can succeed even when no draft has been created yet.
+    body = git('show', '-s', '--format=%b', commit)
+    if not body.startswith('Reservation: '):
+        return None
+    state = json.loads(body.removeprefix('Reservation: '))
+    require(state.get('schema') == 1 and VERSION.fullmatch(state['tag'])
+            and state['mode'] in ('minor', 'major', 'patch', 'weekly')
+            and re.fullmatch('[a-f0-9]{40}', state['source'])
+            and re.fullmatch('[a-f0-9]{40}', state['revision'])
+            and state['run'].isdigit() and 'id' not in state and 'commit' not in state
+            and state['ref'] == f"reserved/{state['mode']}/{state['source']}/{state['tag']}"
+            and git('show', '-s', '--format=%P', commit) == state['source']
+            and git('show', '-s', '--format=%s', commit) == 'Version '+state['tag'][1:],
+            'CI-PUBLISH-038: Invalid reservation record')
+    return dict(state, commit=commit)
+
+
+def open_draft(state):
+    tag = state['tag']
+    r = api('releases', 'POST', dict(draft=True, tag_name=tag, target_commitish=state['commit'],
+                                     name=tag, body=json.dumps(state)))
+    save(state, id=r['id'])
+    return state
+
+
+def resume_partial(tags, pending, records):
+    if int(os.getenv('GITHUB_RUN_ATTEMPT','1')) <= 1 or len(pending) > 1:
+        return None
+    draft = pending[0] if pending else None
+    if draft and (not (saved := draft_state(draft)) or 'id' in saved):
+        return None
+    candidates = [ref for ref in tags if ref.startswith(f'reserved/{mode}/{source}/') and
+                  ref.split('/')[-1] not in tags]
+    if not candidates:
+        return None
+    require(len(candidates) == 1, 'CI-PUBLISH-016: Ambiguous reservations')
+    ref = candidates[0]
+    commit = git('rev-parse', ref+'^{commit}')
+    state = reservation_at(commit)
+    require(state and state['ref'] == ref and state['run'] == os.environ['GITHUB_RUN_ID']
+            and state['source'] == source == git('rev-parse','origin/main')
+            and not any(r['tag_name'] == state['tag'] and r is not draft for r in records)
+            and not git('ls-remote','--tags','origin','refs/tags/'+state['tag'])
+            and git('ls-remote','--tags','origin','refs/tags/'+ref).split() == [commit, 'refs/tags/'+ref],
+            'CI-PUBLISH-017: Retry the original run')
+    if not draft:
+        return open_draft(state)
+    require(state == saved and not draft['assets'] and not draft['prerelease']
+            and draft['author']['login'] == 'github-actions[bot]' and draft['name'] == state['tag']
+            and draft['target_commitish'] == commit and api(f"releases/{draft['id']}") == draft,
+            'CI-PUBLISH-039: Unverified incomplete draft')
+    save(state, id=draft['id'])
+    return state
 
 
 def settled(tags, published, last):
@@ -144,6 +203,18 @@ def settled(tags, published, last):
     return True
 
 
+def security_approval(commit):
+    # The approval is attached to the exact final commit, after its contents are known.
+    if not re.fullmatch('[a-f0-9]{40}', commit):
+        return False
+    comments = api(f'commits/{commit}/comments?per_page=100')
+    owner = repo.split('/')[0]
+    pattern = rf'Approve security patch {commit} (?:CVE-[0-9]{{4}}-[0-9]{{4,}}|GHSA-[a-z0-9]{{4}}-[a-z0-9]{{4}}-[a-z0-9]{{4}})'
+    return any(c.get('commit_id') == commit and c.get('author_association') == 'OWNER'
+               and (c.get('user') or {}).get('login') == owner and re.fullmatch(pattern, c.get('body', '').strip())
+               for c in comments)
+
+
 def weekly(base, head):
     history=git('rev-list','--first-parent',base+'..'+head).splitlines()
     for commit in history:
@@ -151,10 +222,13 @@ def weekly(base, head):
             continue
         prs=api('commits/'+commit+'/pulls')
         matches=[pr for pr in prs if pr['merged_at'] and pr['merge_commit_sha']==commit
-                 and pr['base']['ref']=='main' and pr['base']['repo']['full_name']==repo
-                 and pr['user']['login']=='renovate[bot]']
+                 and pr['base']['ref']=='main' and pr['base']['repo']['full_name']==repo]
+        if (not prs and re.fullmatch('[a-f0-9]{40}', commit)
+                and len(git('show','-s','--format=%P',commit).split()) == 1 and security_approval(commit)):
+            continue
         if (len(matches) != 1 or
-                matches[0]['head']['repo']['full_name'] != repo or
+                (matches[0]['head']['repo'] or {}).get('full_name') != repo or
+                (matches[0]['user']['login'] != 'renovate[bot]' and not security_approval(commit)) or
                 not re.fullmatch('[a-f0-9]{40}', matches[0]['head']['sha']) or
                 api('git/commits/'+matches[0]['head']['sha'])['tree']['sha'] != git('rev-parse',commit+'^{tree}')):
             print('::notice::Unconfirmed dependency or security change '+commit)
@@ -228,14 +302,17 @@ def prepare(p):
     records=releases()
     pending=[r for r in records if r['draft'] and r['tag_name']!='dev']
     tags=git('tag','--list').splitlines()
-    if pending:
+    state = resume_partial(tags, pending, records)
+    if state:
+        print("::notice::Resumed interrupted reservation "+state['tag'])
+    elif pending:
         if len(pending)==1 and pending[0]['tag_name'].startswith('untagged-') and int(os.getenv('GITHUB_RUN_ATTEMPT','1'))>1:
             pending[0]=restore_untagged(pending[0])
         if event=='schedule' and not any((draft_state(r) or {}).get('run')==os.getenv('GITHUB_RUN_ID') for r in pending):
             return print('::notice::Unfinished reservation')
         require(len(pending)==1,'CI-PUBLISH-016: Ambiguous reservations')
         state=draft_state(pending[0])
-        require(state and state['run']==os.environ['GITHUB_RUN_ID'] and
+        require(state and state.get('id') and state['run']==os.environ['GITHUB_RUN_ID'] and
                 state['mode']==mode and state['source']==source and
                 state['ref']==f"reserved/{mode}/{source}/{state['tag']}" and
                 VERSION.fullmatch(state['tag']) and
@@ -274,16 +351,16 @@ def prepare(p):
         if mode=='patch' and last and os.environ.get('FIXES_ONLY')!='true':
             require(owner_patch(p,last,tag),'CI-PUBLISH-021: Explicit fixes-only confirmation required')
             print(f'::notice::Owner-approved signing key transition {last} to {tag}')
-        update(p,tag[1:])
-        commit=git('rev-parse','HEAD')
         ref=f'reserved/{mode}/{source}/{tag}'
-        state=dict(schema=1,source=source,mode=mode,tag=tag,commit=commit,ref=ref,prior=last,
+        state=dict(schema=1,source=source,mode=mode,tag=tag,ref=ref,prior=last,
+                   date=datetime.now(timezone.utc).date().isoformat(),
                    revision=git('-C',str(ROOT),'rev-parse','HEAD'),run=os.environ['GITHUB_RUN_ID'])
         if ubuntu_plan:
             state['ubuntu_plan'] = ubuntu_plan
-        git('push','origin',f'{commit}:refs/tags/{ref}')
-        r=api('releases','POST',dict(draft=True,tag_name=tag,target_commitish=commit,name=tag,body=json.dumps(state)))
-        save(state,id=r['id'])
+        update(p, tag[1:], state)
+        state['commit'] = git('rev-parse','HEAD')
+        git('push','origin',f"{state['commit']}:refs/tags/{ref}")
+        open_draft(state)
     output(ready='true',first=str(not state['prior']).lower(),revision=state['revision'],commit=state['commit'],mode=mode,tag=state['tag'],
            ubuntu_plan=json.dumps(state.get('ubuntu_plan',{}),separators=(',',':')),
            rid=state['id'],profile=p['profile'],ecosystem=p['ecosystem'],cargo=str(p['ecosystem']=='cargo').lower(),

@@ -44,6 +44,36 @@ class Recovery(unittest.TestCase):
         self.cancel({'profile':'desktop'})
         self.assertEqual(self.removed,['releases/3','git/refs/tags/'+self.state['ref']])
 
+    def test_unfinished_reservation_can_only_be_freed_before_builds(self):
+        partial = dict(self.state)
+        partial.pop('id')
+        self.record.update(body=json.dumps(partial),author={'login':'github-actions[bot]'})
+        job = {'name':'release / prepare / prepare', 'conclusion':'success'}
+        def api(path, method='GET'):
+            if '/jobs?' in path:
+                return dict(jobs=[job], total_count=1)
+            if path == 'git/ref/heads/main':
+                return {'object':{'sha':'c'*40}}
+            return self.api(path,method)
+        def local(*args):
+            return {'rev-parse':'b'*40,'merge-base':'a'*40}.get(args[0],'')
+        with patch.object(recovery,'reservation_at',return_value=partial), \
+             patch.object(recovery,'api',side_effect=api), patch.object(recovery,'git',side_effect=local), \
+             patch.object(recovery,'releases',return_value=[]), patch.object(recovery,'changed',return_value=False), \
+             patch.object(recovery,'read',return_value={'profile':'desktop'}):
+            for rid in (0, 3):
+                with self.assertRaisesRegex(ValueError,'CI-RECOVERY-025'):
+                    recovery.cancel(rid, 'b'*40)
+            self.assertFalse(self.removed)
+            job['conclusion'] = 'failure'
+            with patch.object(recovery,'changed',return_value=True), self.assertRaisesRegex(ValueError,'CI-RECOVERY-003'):
+                recovery.cancel(0, 'b'*40)
+            recovery.cancel(0,'b'*40)
+            self.assertEqual(self.removed,['git/refs/tags/'+partial['ref']])
+            self.removed.clear()
+            recovery.cancel(3,'b'*40)
+            self.assertEqual(self.removed,['releases/3','git/refs/tags/'+partial['ref']])
+
     def test_externally_visible_versions_block_cancellation(self):
         with patch.object(recovery,'npm_versions',return_value=['v1.1.0']), self.assertRaisesRegex(ValueError,'CI-RELEASE-002'):
             self.cancel({'profile':'library','ecosystem':'npm'})

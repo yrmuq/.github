@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       reused: ${{ steps.previous.outputs.reused }}
+      baseline: ${{ steps.baseline.outputs.baseline }}
       version: ${{ steps.number.outputs.version }}
       revision: ${{ steps.plan.outputs.revision }}
       targets: ${{ steps.plan.outputs.targets }}
@@ -51,6 +52,21 @@ jobs:
           DEV_VERSION: ${{ steps.number.outputs.version }}
           TARGETS: ${{ steps.plan.outputs.targets }}
         run: python3 shared-ci/ci/assets.py reuse
+      - id: baseline
+        if: steps.plan.outputs.isolated == 'true' && steps.plan.outputs.targets != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ steps.plan.outputs.targets }}
+          REUSED: ${{ steps.previous.outputs.reused }}
+        run: python3 shared-ci/ci/assets.py baseline
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.baseline.outputs.baseline && steps.baseline.outputs.baseline != '[]'
+        with:
+          name: desktop-baseline
+          path: ${{ runner.temp }}/desktop-baseline
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: contains(steps.previous.outputs.reused, 'appimage')
         with:
@@ -76,6 +92,7 @@ jobs:
       revision: ${{ needs.plan.outputs.revision }}
       mode: dev
       reused: ${{ needs.plan.outputs.reused }}
+      baseline: ${{ needs.plan.outputs.baseline }}
       dev_version: ${{ needs.plan.outputs.version }}
       targets: ${{ needs.plan.outputs.targets }}
   publish:

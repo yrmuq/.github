@@ -2,7 +2,7 @@
 import os
 import re
 from project import git, read, require
-from release import VERSION, update
+from release import VERSION, reservation_at, update
 
 
 def check():
@@ -23,7 +23,10 @@ def check():
     git('switch','--detach',source)
     git('config','user.name','github-actions[bot]')
     git('config','user.email','41898282+github-actions[bot]@users.noreply.github.com')
-    update(read(),tag[1:])
+    state = reservation_at(commit)
+    if state:
+        require(state['ref'] == ref, 'CI-VERSION-003: Mismatched reservation record')
+    update(read(), tag[1:], state)
     require(git('rev-parse','HEAD^{tree}')==git('rev-parse',commit+'^{tree}'),'CI-VERSION-005: Unexpected changes')
 
 

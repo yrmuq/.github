@@ -72,4 +72,8 @@ GPGKey=$(base64 -w0 "flatpak-repo/$key")
 RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
 IsRuntime=false
 REF
+for arch in $(field 'architectures[]'); do
+    commit=$(ostree --repo=flatpak-repo rev-parse "app/$app/$arch/stable")
+    echo "# Commit-$arch=$commit" >> "signed/$name.flatpakref"
+done
 (cd flatpak-repo && sha256sum summary summary.sig "$key") > pages.sha256

@@ -151,9 +151,59 @@ def reuse(p, revision, version):
     output(reused=json.dumps(reused))
 
 
+def baseline(p):
+    # A previous package is only a disposable upgrade fixture, never a build output.
+    wanted = {f'package-x86_64-{fmt}': fmt for fmt in json.loads(os.environ['TARGETS'])
+              if fmt not in json.loads(os.environ['REUSED'])}
+    found = []
+    if not p['desktop'].get('settings') or not wanted:
+        return output(baseline='[]')
+    runs = api('actions/workflows/dev.yml/runs?branch=dev&status=success')['workflow_runs']
+    folder = Path(os.environ['RUNNER_TEMP'], 'desktop-baseline')
+    folder.mkdir(exist_ok=True)
+    for previous in runs:
+        old = previous['head_sha']
+        if (old == sha or previous['head_branch'] != 'dev' or previous['conclusion'] != 'success'
+                or previous['event'] not in ('push', 'workflow_dispatch')
+                or previous['head_repository']['full_name'] != repo
+                or previous['path'] != '.github/workflows/dev.yml'
+                or not re.fullmatch('[a-f0-9]{40}', old)
+                or sp.call(['git','merge-base','--is-ancestor',old,sha]) != 0):
+            continue
+        items = api(f"actions/runs/{int(previous['id'])}/artifacts")['artifacts']
+        for item in items:
+            fmt = wanted.get(item['name'])
+            if not fmt or item['expired'] or not item.get('digest'):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp, 'old.zip')
+                with archive.open('wb') as f:
+                    sp.run(['gh','api',f"repos/{repo}/actions/artifacts/{int(item['id'])}/zip"],
+                           stdout=f, check=True)
+                require(digest(archive) == item['digest'], 'CI-ASSETS-010: Wrong baseline archive digest')
+                with zipfile.ZipFile(archive) as package:
+                    names = package.namelist()
+                    ext = 'AppImage' if fmt == 'appimage' else 'flatpak'
+                    if len(names) != 1 or not re.fullmatch(
+                            re.escape(p['name']) + r'-\d+\.\d+\.\d+-dev\.[1-9]\d*-x86_64\.' + ext, names[0]):
+                        continue
+                    data = package.read(names[0])
+                    if not data:
+                        continue
+                    (folder / fmt).write_bytes(data)
+                    print(f"Testing {fmt} replacement from {old} in run {previous['id']}")
+                    found.append(fmt)
+                    del wanted[item['name']]
+        if not wanted:
+            break
+    output(baseline=json.dumps(found))
+
+
 def dev(p, mode):
     revision = git('-C', str(Path(__file__).resolve().parents[1]),'rev-parse','HEAD')
     version = os.getenv('DEV_VERSION', '')
+    if mode == 'baseline':
+        return baseline(p)
     if mode == 'reuse':
         return reuse(p, revision, version)
     draft = draft_state()

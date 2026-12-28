@@ -38,6 +38,7 @@ jobs:
   first:
     if: inputs.action == 'investigate' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
+    permissions: {contents: read, actions: read}
     outputs:
       evidence: ${{ steps.plan.outputs.evidence }}
     steps:
@@ -53,7 +54,10 @@ jobs:
           path: shared-ci
           persist-credentials: false
       - if: "!inputs.android"
-        run: sh shared-ci/desktop/install.sh flatpak dbus-daemon xvfb xauth x11-utils
+        run: |
+          set -- flatpak dbus-daemon xvfb xauth x11-utils weston
+          if yq -e '.desktop.settings' .github/project.yml >/dev/null; then set -- "$@" labwc wlrctl; fi
+          sh shared-ci/desktop/install.sh "$@"
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         if: inputs.android
       - if: inputs.android
@@ -62,10 +66,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          VERIFY_RUN: ${{ github.event.workflow_run.id }}
+          VERIFY_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: python3 shared-ci/ci/recovery.py probe
   second:
     if: inputs.action == 'investigate' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
+    permissions: {contents: read, actions: read}
     outputs:
       evidence: ${{ steps.plan.outputs.evidence }}
     steps:
@@ -81,7 +88,10 @@ jobs:
           path: shared-ci
           persist-credentials: false
       - if: "!inputs.android"
-        run: sh shared-ci/desktop/install.sh flatpak dbus-daemon xvfb xauth x11-utils
+        run: |
+          set -- flatpak dbus-daemon xvfb xauth x11-utils weston
+          if yq -e '.desktop.settings' .github/project.yml >/dev/null; then set -- "$@" labwc wlrctl; fi
+          sh shared-ci/desktop/install.sh "$@"
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         if: inputs.android
       - if: inputs.android
@@ -90,6 +100,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          VERIFY_RUN: ${{ github.event.workflow_run.id }}
+          VERIFY_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: python3 shared-ci/ci/recovery.py probe
   restore:
     if: "!inputs.android"

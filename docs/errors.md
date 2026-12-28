@@ -96,7 +96,7 @@
 | `CI-PROFILE-035` | A declared distribution format lacks a build command. |
 | `CI-PROFILE-036` | Development path exclusions differ from the shared program filters. |
 | `CI-PROFILE-037` | The release schedule differs from Friday at 17:00 UTC. |
-| `CI-PROFILE-038` | Container development builds must target dev. |
+| `CI-PROFILE-038` | Container and desktop development builds must target dev. |
 | `CI-PROFILE-039` | The security schedule differs from Friday at 09:00 UTC. |
 | `CI-PROFILE-040` | The version status option must be a boolean. |
 | `CI-PROFILE-041` | The version verification caller does not match the shared status workflow. |
@@ -232,3 +232,19 @@
 | `CI-WRAP-010` | The verified fallback is not the latest public release. |
 | `CI-WRAP-011` | The release selected for removal changed during recovery. |
 | `CI-WRAP-012` | The named Flatpak operation failed at the reported command. |
+| `CI-PROFILE-043` | Desktop settings checks require an isolated development ID and a supported settings area. |
+| `CI-PROFILE-044` | The development settings path must be relative and separate from stable settings. |
+| `CI-PROFILE-045` | Settings probes require different values for the same nonempty keys in both channels. |
+| `CI-PROFILE-046` | The verification caller uses a different desktop package name or application ID. |
+| `CI-PROFILE-047` | The first parent of the tested merge differs from the pull request base. |
+| `CI-PUBLISH-038` | The reservation stored in the version commit is invalid. |
+| `CI-PUBLISH-039` | The incomplete release draft could not be matched to the original reservation. |
+| `CI-DESKTOP-009` | The process exited early or its main window disappeared. |
+| `CI-DESKTOP-010` | The application log reported a loader, graphics, font or display failure. |
+| `CI-DESKTOP-011` | The test could not request or complete a clean window close. |
+| `CI-DESKTOP-012` | The application settings were missing or changed unexpectedly after restart. |
+| `CI-DESKTOP-013` | The installed Flatpak commit differs from the expected build. |
+| `CI-RECOVERY-023` | The original workflow run did not identify a failed native launch. |
+| `CI-RECOVERY-024` | The crash evidence lacks a matching desktop session. |
+| `CI-ASSETS-010` | The prior development package differs from the original Actions artifact digest. |
+| `CI-RECOVERY-025` | The run history cannot prove that the interrupted reservation stopped before a successful preparation. |

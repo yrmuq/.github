@@ -50,6 +50,21 @@ def changed(before, after):
     return bool(git('diff', '--name-only', '--no-renames', before, after, '--', *PROGRAM_PATHS))
 
 
+def validate_settings(desktop):
+    settings = desktop['settings']
+    require(isinstance(settings, dict) and 'dev_id' in desktop
+            and settings.get('area') in ('data', 'config'), 'CI-PROFILE-043: Invalid desktop settings area')
+    dev = settings.get('dev_config')
+    require(isinstance(dev, str) and Path(dev).parts and not Path(dev).is_absolute()
+            and '..' not in Path(dev).parts and Path(dev) != Path(desktop['config']),
+            'CI-PROFILE-044: Expected distinct settings paths')
+    stable, test = settings.get('stable'), settings.get('dev')
+    require(all(isinstance(values, dict) and values and
+                all(isinstance(k, str) and k and isinstance(v, str) and v for k,v in values.items())
+                for values in (stable, test)) and stable.keys() == test.keys() and stable != test,
+            'CI-PROFILE-045: Expected distinct settings values')
+
+
 def validate(p):
     require(set(p) <= {'profile','name','id','ecosystem','architectures','formats','versions',
                        'inputs','commands','android','desktop','docker','assets','cache','version_status'}, 'CI-PROFILE-003: Unknown project option')
@@ -119,6 +134,8 @@ def validate(p):
                     and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*){2,}', d['dev_id'])
                     and d['dev_id'] != p['id'] and not d['title'].endswith(' dev'),
                     'CI-PROFILE-042: Expected a distinct desktop development ID and stable title')
+        if 'settings' in d:
+            validate_settings(d)
         if d.get('numbered_dev'):
             require(p['ecosystem'] == 'cargo' and {'Cargo.toml', 'Cargo.lock'} <= set(p['versions']),
                     'CI-PROFILE-017: Numbered desktop builds require Cargo version files')
@@ -225,12 +242,28 @@ def plan(p):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'CI-PROFILE-036: Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'CI-PROFILE-037: Release schedule')
-        if profile == 'docker':
+        if profile in ('docker', 'desktop'):
             require(dev['branches'] == ['dev'], 'CI-PROFILE-038: Wrong development branch')
             scan = yaml('.github/workflows/trivy.yml')
             require(scan['on']['schedule'] == [{'cron':'0 9 * * 5'}], 'CI-PROFILE-039: Scan schedule')
-            check_image_reports(p, scan['jobs'])
+            if profile == 'docker':
+                check_image_reports(p, scan['jobs'])
+            else:
+                caller = Path('.github/workflows/verify-packages.yml')
+                if caller.is_file():
+                    jobs = yaml(local(caller))['jobs']
+                    checks = [job.get('with', {}) for job in jobs.values()
+                              if job.get('uses') == 'yrmuq/.github/.github/workflows/verify-packages.yml@main']
+                    require(len(checks) == 1 and checks[0].get('app') == p['name']
+                            and checks[0].get('app_id') == p['id'],
+                            'CI-PROFILE-046: Package verification identity mismatch')
     targets = p['formats']
+    if os.getenv('MODE') == 'check' and profile == 'desktop' and os.getenv('GITHUB_EVENT_NAME') == 'pull_request':
+        base = os.environ['PR_BASE']
+        require(re.fullmatch('[a-f0-9]{40}', base) and git('rev-parse', 'HEAD^1') == base,
+                'CI-PROFILE-047: Unexpected pull request base')
+        if not changed(base, 'HEAD'):
+            targets = []
     if os.getenv('MODE') == 'dev':
         if (profile == 'desktop' and os.getenv('GITHUB_REF') == 'refs/heads/dev'
                 and git('rev-parse', 'origin/dev') != git('rev-parse', 'HEAD')):
