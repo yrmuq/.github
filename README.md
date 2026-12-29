@@ -79,6 +79,10 @@ Use `apt-get update` and `apt-get upgrade -y --no-install-recommends` in the run
 
 On Fridays, [the read-only check](.github/workflows/ubuntu.yml) simulates upgrades on each published Linux image by digest. An installable upgrade can trigger a patch on its own. Only affected targets request a cache refresh. All targets still pass startup and security checks. A failed check stops the release. Manual releases retain existing cache keys and require the usual program changes.
 
+For a multi-stage Ubuntu image, use the same Ubuntu repositories in each stage and mount the same `refresh_input` at each package upgrade step. Use the final Ubuntu stage as the runtime or copy it intact into the compact `scratch` layout below. Stable builds store the installed package names and versions in the image’s OCI labels for each stage and architecture. The weekly check consults the verified runtime’s fresh indexes for build tools as well. A compiler update can trigger a patch independently of runtime updates.
+
+Each stage retains its own cache key. The build checks that upgraded stages reach the planned versions and verifies the final runtime inventory before scanning. Older images without intermediate inventories still receive runtime checks. The next eligible release establishes the missing baseline. Single-stage builds and projects using `refresh_stage` retain their existing runtime checks.
+
 ### Docker development builds
 
 For a standalone Docker project, use [docker-dev.yml](.github/workflows/docker-dev.yml) in the caller's `.github/workflows/dev.yml`. Keep the existing `dev` push filters and manual trigger. Replace the old `docker.yml` job and remove its `with` block. Allow the following permissions at the caller level so the shared jobs can read previous runs, update the draft and publish the images.

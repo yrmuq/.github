@@ -1,0 +1,1 @@
+Ubuntu stage refresh fixture.

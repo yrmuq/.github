@@ -56,7 +56,18 @@ jobs:
             test "$dev" = "$GITHUB_SHA"
             commit=$(git rev-parse HEAD^2)
             test "$(git show -s --format=%P "$commit")" = "$main"
-            if [[ "$GITHUB_REPOSITORY" != yrmuq/.github ]]; then
+            if [[ "$GITHUB_REPOSITORY" != yrmuq/.github && -f .github/project.yml ]] && git cat-file -e "$main:.github/project.yml" 2>/dev/null; then
+              # Reconstruct main by reverting only the approved publication documents.
+              git switch --detach "$commit"
+              docs=(README.md chit/mirror.md assets/screenshot-dark.webp assets/screenshot-light.webp)
+              for file in "${docs[@]}"; do
+                if git cat-file -e "$main:$file" 2>/dev/null; then
+                  git diff --quiet "$commit" "$dev" -- "$file"
+                  git restore --source="$main" --staged -- "$file"
+                fi
+              done
+              test "$(git write-tree)" = "$(git rev-parse "$main^{tree}")"
+            elif [[ "$GITHUB_REPOSITORY" != yrmuq/.github ]]; then
               # First publication needs dispatchable checks before the application can land.
               test "$(git ls-tree --name-only "$main" -- .github)" = ""
               for file in .github/workflows/{promote,sync-dev,trivy}.yml; do

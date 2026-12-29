@@ -30,6 +30,8 @@ def build():
     arch=os.environ['ARCH']
     name=os.environ['VARIANT']
     scope=f'{name}-{arch}-{mode}-{digest(Path(spec["variants"][name]))[7:23]}'
+    if mode=='fixture':
+        scope += '-'+commit
     created=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     labels={'created':created,'version':version,'revision':commit,'source':'https://github.com/'+repo,'licenses':spec['license']}
     args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
@@ -41,12 +43,25 @@ def build():
     args += build_options(spec,decision)
     for k,v in labels.items():
         args+=['--label','org.opencontainers.image.'+k+'='+v]
-    sp.run(args+['.'],check=True)
+    import ubuntu_stages as stages
+    parts = stages.stages(spec,name) if mode in ('stable','fixture') else []
+    planned = (decision or {}).get('stages', [])
+    require(not planned or parts, 'CI-APT-018: Ubuntu stage count changed')
+    if parts:
+        records = stages.build(args,parts,planned,arch)
+    else:
+        sp.run(args+['.'],check=True)
     ref='oci-archive:image.tar'
     info=json.loads(run('skopeo','inspect',ref))
     require(info['Architecture']==arch and all(info['Labels'].get('org.opencontainers.image.'+k)==v
             for k,v in labels.items()),'CI-OCI-001: Invalid architecture or OCI labels')
     run('skopeo','copy',ref,'docker-daemon:local/test:ci')
+    if parts:
+        actual = run('docker','run','--rm','--network=none','--entrypoint','/bin/cat',
+                     'local/test:ci','/var/lib/dpkg/status')
+        require(stages.inventory(info['Labels']) == records and
+                stages.installed(actual,arch) == records[-1]['packages'],
+                'CI-APT-023: Final image differs from the package inventory')
     if (decision and decision['refresh']) or mode == 'fixture':
         require(not probe('local/test:ci'), 'CI-APT-012: Pending upgrades in rebuilt image')
     sp.run(['bash','-euo','pipefail','-c',project['commands']['test']],env=dict(os.environ,IMAGE='local/test:ci'),check=True)

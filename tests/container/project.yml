@@ -5,7 +5,7 @@ ecosystem: docker
 architectures: [x86_64, aarch64]
 formats: [docker]
 versions: [tests/container/VERSION]
-inputs: [tests/container/Dockerfile]
+inputs: [tests/container/Dockerfile, tests/container/ubuntu.txt]
 commands:
   companion: |
     test "$VERSION_NAME" = "$(cat tests/container/VERSION)"
@@ -16,9 +16,15 @@ commands:
     test "$(date -u -d "$created" +%FT%TZ)" = "$created"
     test "$(docker image inspect --format '{{ len .RootFS.Layers }}' "$IMAGE")" = 1
     test "$(docker run --network=none --rm "$IMAGE")" = ready
+    docker image inspect --format '{{ json .Config.Labels }}' "$IMAGE" | PYTHONPATH=ci python3 -c '
+    import json, sys, ubuntu_stages
+    builder, runtime = ubuntu_stages.inventory(json.load(sys.stdin))
+    if "jq" not in builder["packages"] or "jq" in runtime["packages"]:
+        sys.exit("CI-APT-026: Incorrect builder-only fixture package")
+    '
 docker:
   companion: {directory: tests, name: demo, format: bin}
   license: MIT
-  refresh_stage: packages
+  refresh_input: tests/container/ubuntu.txt
   variants:
     default: tests/container/Dockerfile
