@@ -12,6 +12,6 @@ class ErrorCatalog(unittest.TestCase):
         active = set()
         for folder in ('ci', 'desktop', 'desktop/cargo', 'security', '.github/workflows'):
             for path in Path(folder).iterdir():
-                if path.suffix in ('.py', '.sh', '.mjs', '.yml'):
+                if path.suffix in ('.py', '.sh', '.mjs', '.yml', '.gradle'):
                     active.update(re.findall(pattern, path.read_text()))
         self.assertEqual(active, set(entries))

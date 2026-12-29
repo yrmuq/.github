@@ -21,6 +21,11 @@
 | `CI-ANDROID-007` | The expected development number changed before upload. |
 | `CI-ANDROID-008` | The signed APK differs from the package tested on the emulator. |
 | `CI-ANDROID-009` | The saved draft has an unexpected source, visibility or file digest. |
+| `CI-ANDROID-010` | The application process was missing after the Android launch test. |
+| `CI-ANDROID-011` | Select Full and FOSS together or omit the flavors field for a single Android package. |
+| `CI-ANDROID-012` | A required Android runtime or test classpath resolved no dependencies. |
+| `CI-ANDROID-013` | A requested APK is missing, unexpected or has an invalid digest. |
+| `CI-ANDROID-014` | The installed application label does not match the selected release channel. |
 | `CI-ASSETS-001` | The dev tag is public or appears in multiple releases. |
 | `CI-ASSETS-002` | A required asset is empty, missing or a symbolic link. |
 | `CI-ASSETS-003` | The development archive number is invalid. |
@@ -65,7 +70,7 @@
 | `CI-PROFILE-004` | The project profile is unknown. |
 | `CI-PROFILE-005` | The named identity field contains unsupported characters. |
 | `CI-PROFILE-006` | The named setting must be a list of distinct entries. |
-| `CI-PROFILE-007` | The Android profile requires Gradle, one universal APK and VERSION. |
+| `CI-PROFILE-007` | The Android profile requires Gradle, universal APKs and VERSION. |
 | `CI-PROFILE-008` | An unsupported CPU architecture was declared. |
 | `CI-PROFILE-009` | Build commands are empty or the check command is missing. |
 | `CI-PROFILE-010` | An infrastructure or documentation project declared distributable packages. |
@@ -205,7 +210,6 @@
 | `CI-DESKTOP-007` | The native launch test requires a supported Ubuntu or Fedora host. |
 | `CI-NPM-007` | The npm registry did not return a package or a confirmed missing version. |
 | `CI-NPM-008` | The npm Latest tag or archive integrity failed to match the published package in time. |
-| `CI-ANDROID-010` | The application process was missing after the Android launch test. |
 | `CI-COMPANION-007` | The client build received an invalid release or development version. |
 | `CI-APT-001` | APT returned an incomplete simulation or proposed removing packages. |
 | `CI-APT-002` | A package index, image pull or upgrade simulation failed or timed out. |

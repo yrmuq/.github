@@ -387,7 +387,7 @@ def stage(p):
         s=record()
     expected={'images.json':digest(dist/'images.json')} if p['profile']=='docker' else files(p,True)
     if p['profile']=='android':
-        require(list(expected.values())==[os.environ['TESTED']], 'CI-PUBLISH-024: APK differs from tested file')
+        require(list(expected.values())==os.environ['TESTED'].split(','), 'CI-PUBLISH-024: APK differs from tested file')
     if 'companion' in p.get('docker',{}):
         from companion import filename
         name=filename(p['docker']['companion'],s['tag'])

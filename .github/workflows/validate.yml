@@ -1,6 +1,8 @@
 name: Validate infrastructure
 on:
   workflow_call:
+    inputs:
+      candidate: {type: string, default: ""}
   pull_request:
     branches: [main]
   push:
@@ -24,6 +26,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.candidate || github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -61,5 +64,5 @@ jobs:
           sparse-checkout: |
             /*
             !**/*.[eE][nN][vV]*
-      - if: github.repository != 'yrmuq/.github'
+      - if: github.repository != 'yrmuq/.github' && (!inputs.candidate || hashFiles('.github/project.yml') != '')
         run: python3 shared-ci/ci/project.py plan

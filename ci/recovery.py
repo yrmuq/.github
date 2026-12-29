@@ -103,13 +103,14 @@ def container_probe(record,variant):
 
 
 def probe(p,record,kind,session=None):
-    if kind=='apk':
-        name=p['name']+'-'+record['tag'][1:]+'.apk'
+    if kind in ('apk','foss-apk'):
+        suffix = '-foss' if kind == 'foss-apk' else ''
+        name=p['name']+suffix+'-'+record['tag'][1:]+'.apk'
         path=fetch(record,name,record['tag'])
-        app=p['id']
+        app=p['id'] + ('.foss' if suffix else '')
         run('adb','install',str(path))
         run('adb','logcat','-c')
-        run('adb','shell','am','start','-W','-n',app+'/'+app+p['android']['activity'])
+        run('adb','shell','am','start','-W','-n',app+'/'+p['id']+p['android']['activity'])
         run('sleep','6')
         logs=run('adb','logcat','-b','crash','-d')
         alive=sp.run(['adb','shell','pidof',app]).returncode==0
@@ -169,6 +170,8 @@ def confirm(p,tag):
     evidence=select(tag)
     if p['profile']=='desktop':
         targets=failed_launches(tag)
+    elif p.get('android', {}).get('flavors'):
+        targets=[('apk', None), ('foss-apk', None)]
     else:
         targets=[({'docker':'docker','android':'apk'}[p['profile']], None)]
     for kind,session in targets:
@@ -190,7 +193,7 @@ def verified():
     require(a and a==b,'CI-RECOVERY-015: Inconsistent evidence')
     data=json.loads(a)
     kind=data.pop('kind')
-    require(kind in ('AppImage','flatpak','docker','apk'),'CI-RECOVERY-016: Invalid format')
+    require(kind in ('AppImage','flatpak','docker','apk','foss-apk'),'CI-RECOVERY-016: Invalid format')
     if kind in ('AppImage','flatpak'):
         require(data.pop('session',None) in ('wayland','x11'),'CI-RECOVERY-024: Unknown display session')
     require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')

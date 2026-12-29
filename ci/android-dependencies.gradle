@@ -2,9 +2,17 @@ gradle.projectsEvaluated {
     rootProject.tasks.register('androidDependencyReport') {
         doLast {
             def modules = new TreeMap<String, Set<String>>()
+            def scopesFor = { flavor ->
+                ['releaseRuntimeClasspath', 'devRuntimeClasspath', 'debugUnitTestRuntimeClasspath'].collect {
+                    flavor ? flavor + it.capitalize() : it
+                }
+            }
+            def flavors = rootProject.allprojects.any { it.configurations.findByName('fullReleaseRuntimeClasspath') } ?
+                ['full', 'foss'] : ['']
+            def required = flavors.collectMany(scopesFor)
             rootProject.allprojects.each { project ->
                 project.configurations.findAll {
-                    it.canBeResolved && it.name in ['releaseRuntimeClasspath', 'devRuntimeClasspath', 'debugUnitTestRuntimeClasspath']
+                    it.canBeResolved && it.name in required
                 }.each { configuration ->
                     configuration.resolvedConfiguration.rethrowFailure()
                     configuration.incoming.resolutionResult.allComponents.each { component ->
@@ -14,8 +22,10 @@ gradle.projectsEvaluated {
                     }
                 }
             }
-            if (!modules.values().any { it.contains('releaseRuntimeClasspath') }) {
-                throw new GradleException('No Android runtime modules')
+            def covered = modules.values().flatten().toSet()
+            def missing = (flavors == [''] ? ['releaseRuntimeClasspath'] : required) - covered
+            if (missing) {
+                throw new GradleException("CI-ANDROID-012: No Android modules for ${missing}")
             }
             new File(System.getenv('RUNNER_TEMP'), 'gradle.lockfile').withWriter('UTF-8') { out ->
                 modules.each { id, scopes -> out.println(id + '=' + scopes.join(',')) }

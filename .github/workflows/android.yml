@@ -7,6 +7,8 @@ on:
       mode: {type: string, required: true}
       version: {type: string, default: '0.0.0-dev.0'}
       previous: {type: boolean, default: false}
+      coexist: {type: boolean, default: false}
+      include_foss: {type: boolean, default: false}
     secrets:
       STORE: {required: false}
       PASSWORD: {required: false}
@@ -14,6 +16,8 @@ on:
       tested:
         value: ${{ jobs.test.outputs.hash }}
 permissions: {contents: read}
+env:
+  INCLUDE_FOSS: ${{ inputs.mode != 'dev' || inputs.include_foss }}
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -51,13 +55,21 @@ jobs:
           VARIANT: ${{ inputs.mode == 'stable' && 'release' || 'dev' }}
         run: |
           export VERSION_NAME="${VERSION_NAME#v}"
-          export CODE=$(git rev-list --count HEAD)
+          CODE=$(git rev-list --count HEAD)
+          export CODE
           python3 shared-ci/ci/project.py run check apk
-          echo "hash=$(sha256sum unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          files=(unsigned.apk)
+          if [[ "$INCLUDE_FOSS" == true ]] && yq -e '.android.flavors' .github/project.yml >/dev/null; then
+            files+=(unsigned-foss.apk)
+          fi
+          hashes=$(sha256sum "${files[@]}" | cut -d' ' -f1 | paste -sd,)
+          echo "hash=$hashes" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-android
-          path: unsigned.apk
+          path: |
+            unsigned.apk
+            unsigned-foss.apk
           if-no-files-found: error
           overwrite: true
   sign:
@@ -148,20 +160,18 @@ jobs:
         with:
           name: previous-android
           digest-mismatch: error
-      - if: inputs.previous && inputs.mode == 'stable'
+      - if: (inputs.previous && inputs.mode == 'stable') || (inputs.coexist && inputs.mode == 'dev')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
-          name=$(jq -er '[.assets[] | select(.name | endswith(".apk"))] | select(length == 1) | .[0].name' latest.json)
-          gh release download "$(jq -r .tag_name latest.json)" -p "$name" -O previous.apk
-          jq -er --arg name "$name" '.assets[] | select(.name==$name) | .digest' latest.json | grep -Fx "sha256:$(sha256sum previous.apk | cut -d' ' -f1)"
+          MODE: ${{ inputs.mode }}
+        run: python3 shared-ci/ci/android.py stable
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - run: bash shared-ci/ci/android-boot.sh
       - id: test
         env:
           MODE: ${{ inputs.mode }}
           SIGNED: ${{ needs.sign.outputs.hash }}
+          VERSION_NAME: ${{ inputs.version }}
         run: bash shared-ci/ci/android-test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

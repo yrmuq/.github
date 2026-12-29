@@ -138,6 +138,8 @@ def validate(p):
         require(re.fullmatch(r'[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+',p['id'])
                 and re.fullmatch(r'\.[a-zA-Z0-9_.]+',a['activity'])
                 and {'apk','test'} <= commands.keys(), 'CI-PROFILE-011: Android entry point')
+        if 'flavors' in a:
+            require(a['flavors'] == ['full', 'foss'], 'CI-ANDROID-011: Invalid Android flavors')
         for channel in ('dev','release'):
             require(re.fullmatch('[a-f0-9]{64}',a[channel]['certificate']) and
                     re.fullmatch('[a-zA-Z0-9_-]+',a[channel]['alias']), 'CI-PROFILE-012: Android signing identity')

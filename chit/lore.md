@@ -3,6 +3,7 @@
 - Keep shared workflow entry points compatible during rollout because callers follow main immediately.
 - Do not use project commands in privileged jobs. Project code and build outputs cross a trust boundary before signing.
 - Verify Android signing against the existing public certificate because changing keys prevents in-place upgrades.
+- Keep the default single Android package for unflavored apps. Projects opting into Full and FOSS publish both stable packages and add FOSS to drafts only on request. Accept a verified legacy ARM64 draft for the first upgrade.
 - Keep version verification read-only. The publisher checks the private draft before dispatch because the verifier cannot read draft releases with its token.
 - Keep version status reporting opt-in. A dispatched job alone may leave the required check pending. Only the isolated reporter can write statuses, after read-only verification succeeds.
 - Enable numbered desktop drafts only for migrated callers. Older update checks reject development suffixes.

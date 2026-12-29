@@ -19,7 +19,7 @@
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
 - `ci/companion.py` and the companion workflow coordinate numbered Docker and client builds, verify retained artifacts and isolate APK signing.
-- `ci/android.py` and the Android workflows plan universal dev APKs from the latest published base, sign in a clean job, check the exact signed package on an emulator and publish verified files.
+- `ci/android.py` and the Android workflows plan universal APKs from the latest published base. Optional Full and FOSS variants share a signing job and each signed APK passes installation and upgrade checks before publication.
 - `ci/android-dependencies.gradle` resolves the runtime and unit-test dependency graph for isolated Trivy scans. Android recovery checks published APKs on two fresh devices.
 - `ci/development.py` — numbers opt-in desktop and npm drafts, injects build versions and renames files after package checks.
 - `desktop/compose.yaml` — multi-platform image pins for AppImage launch tests.
@@ -32,3 +32,4 @@
 - `desktop/gui.sh` checks native launch stability and uses `desktop/close-x11.py` or the Wayland compositor to request a normal application exit.
 - `desktop/tagged-flatpak.sh` verifies the immutable release bundle against its recorded commit before separately checking the current channel.
 - `desktop/cargo/` holds AppImage and Flatpak packaging, Gear Lever, upgrade and side-by-side installation checks for the Cargo desktop layout.
+- `.github/workflows/promote.yml` verifies the exact main candidate and records a status only after its read-only checks pass.
