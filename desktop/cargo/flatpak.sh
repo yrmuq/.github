@@ -7,7 +7,7 @@ name=$(yq -er '.name' "$profile")
 source=$(yq -er '.desktop.manifest' "$profile")
 manifest=$(mktemp "$(dirname "$source")/channel-XXXXXXXX.json")
 trap 'rm "$manifest"' EXIT
-python3 "$(dirname "$0")/cargo-package.py" flatpak "$channel" "$manifest"
+python3 "$(dirname "$0")/package.py" flatpak "$channel" "$manifest"
 app=$(jq -er '."app-id"' "$manifest")
 command=$(jq -er '.command' "$manifest")
 runtime=$(jq -er '."runtime-version"' "$manifest")

@@ -111,7 +111,7 @@ EOF
     ;;
   install)
     flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    FREEDESKTOP_RUNTIME=$(jq -er .freedesktop desktop/toolchains.json)
+    source desktop/platform.env
     flatpak install --user -y flathub "org.freedesktop.Platform//$FREEDESKTOP_RUNTIME"
     CANDIDATE="file://$PWD/public_repo"
     flatpak install --user -y --noninteractive --bundle "$TITLE.flatpak"

@@ -15,7 +15,7 @@ function profile(mode, image) {
         XDG_CONFIG_HOME: join(directory, 'configuration'), XDG_STATE_HOME: join(directory, 'state'),
         XDG_DATA_HOME: join(directory, 'data'), XDG_CACHE_HOME: join(directory, 'cache'),
     });
-    execFileSync('bash', ['shared-ci/desktop/upgrade.sh', mode, image], { env, stdio: 'inherit' });
+    execFileSync('bash', ['shared-ci/desktop/cargo/upgrade.sh', mode, image], { env, stdio: 'inherit' });
 }
 
 function run(program, ...args) {

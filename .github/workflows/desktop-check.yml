@@ -25,6 +25,10 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - id: plan
         env:
           MODE: check

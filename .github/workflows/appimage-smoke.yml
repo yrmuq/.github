@@ -33,11 +33,11 @@ jobs:
           repository: yrmuq/.github
           ref: ${{ inputs.revision || 'main' }}
           path: shared-ci
+          persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /desktop/
             !**/*.[eE][nN][vV]*
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.source && format('package-{0}-appimage',matrix.arch) || inputs.artifact }}
@@ -52,7 +52,7 @@ jobs:
           image=$(yq -er '.services[strenv(SMOKE_IMAGE)].image' shared-ci/desktop/compose.yaml)
           [[ "$image" =~ ^${SMOKE_IMAGE}:[0-9.]+@sha256:[0-9a-f]{64}$ ]]
           X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)
-          CLEAN_CLOSE=$(yq -r '.desktop.settings != null and .desktop.settings.resize != true' .github/project.yml)
+          CLEAN_CLOSE=$(yq -r '.desktop.settings != null and .desktop.package_layout != "cargo"' .github/project.yml)
           export X11_TITLE CLEAN_CLOSE
           docker run -e X11_TITLE -e CLEAN_CLOSE --rm --mount "type=bind,src=$PWD,dst=/src,readonly" \
             --workdir /src "$image" sh "$script" "$SESSION"

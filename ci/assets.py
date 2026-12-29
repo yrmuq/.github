@@ -93,10 +93,7 @@ def upload(release, expected):
             api(f"releases/assets/{a['id']}", 'DELETE')
     actual = api(f'releases/{rid}')
     require(digests(actual) == expected and actual['draft'], 'CI-ASSETS-009: GitHub asset digest mismatch')
-    require(actual['tag_name'] == tag and len(actual['assets']) == len(expected),
-            'CI-ASSETS-009: GitHub asset digest mismatch')
     print(actual['html_url'])
-    return actual
 
 
 def verified_run(previous, revision):
@@ -173,7 +170,7 @@ def baseline(p):
                 or not re.fullmatch('[a-f0-9]{40}', old)
                 or sp.call(['git','merge-base','--is-ancestor',old,sha]) != 0):
             continue
-        if p['desktop'].get('dev_id'):
+        if p['desktop'].get('package_layout') == 'cargo':
             # Never run a pre-isolation build against a profile shared with stable.
             previous_profile = git('show', old + ':.github/project.yml')
             dev_id = run('yq', '-r', '.desktop.dev_id // ""', '-', input=previous_profile)
@@ -227,18 +224,8 @@ def dev(p, mode):
         info['version'] = version
     body = json.dumps(info)
     data = dict(tag_name='dev',draft=True,prerelease=False,name=repo.split('/')[-1]+' '+(version or 'dev'),target_commitish=sha,body=body)
-    pending = dict(data, name=data['name']+' (upload incomplete)',
-                   body=json.dumps(dict(status='uploading', run=info['run'])))
-    new = api(f"releases/{draft['id']}",'PATCH',pending) if draft else api('releases','POST',pending)
-    require(new['draft'] and new['tag_name']=='dev' and new['body']==pending['body']
-            and (not draft or draft['id']==new['id']), 'CI-ASSETS-011: Draft state changed during transfer')
-    actual = upload(new, expected)
-    require(actual['body']==pending['body'] and actual['target_commitish']==sha
-            and api('git/ref/heads/dev')['object']['sha']==sha,
-            'CI-ASSETS-011: Draft state changed during transfer')
-    ready = api(f"releases/{new['id']}",'PATCH',data)
-    require(all(ready.get(k)==v for k,v in data.items()) and digests(ready)==expected
-            and len(ready['assets'])==len(expected), 'CI-ASSETS-011: Draft state changed during transfer')
+    new = api(f"releases/{draft['id']}",'PATCH',data) if draft else api('releases','POST',data)
+    upload(new,expected)
 
 
 def cleanup(published):

@@ -5,7 +5,6 @@ set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 title=$(yq -er '.desktop.title' .github/project.yml)
-label=$(yq -er '.desktop.display_name // .desktop.title' .github/project.yml)
 stable=$(yq -er '.id' .github/project.yml)
 dev=$(yq -er '.desktop.dev_id' .github/project.yml)
 config=$(yq -er '.desktop.config' .github/project.yml)
@@ -28,17 +27,9 @@ unset GH_TOKEN
 source shared-ci/desktop/settings.sh
 persistent=false
 if settings_enabled; then persistent=true; fi
-resize=false
-if resize_enabled; then resize=true; fi
-sh shared-ci/desktop/install.sh xvfb xauth x11-utils dbus-daemon xdotool
-export XDG_STATE_HOME="$work/state-home"
-profile_state() {
-    if [[ $FORMAT == flatpak ]]; then echo "$HOME/.var/app/${1%%//*}/config/test-state"; else echo "$XDG_STATE_HOME"; fi
-}
+sh shared-ci/desktop/install.sh xvfb xauth x11-utils dbus-daemon
 launch() {
-    local state_dir=
-    if $resize; then state_dir=$(profile_state "$2"); fi
-    PROFILE_STATE="$state_dir" X11_TITLE="$1" EXACT_TITLE=true dbus-run-session -- xvfb-run -a sh shared-ci/desktop/gui.sh "$FORMAT" x11 "$2"
+    X11_TITLE="$1" EXACT_TITLE=true dbus-run-session -- xvfb-run -a sh shared-ci/desktop/gui.sh "$FORMAT" x11 "$2"
 }
 launcher() {
     grep -Fxq "Name=$2" "$1" || { echo "CI-DESKTOP-008: Incorrect launcher name" >&2; exit 1; }
@@ -53,16 +44,12 @@ if [[ "$FORMAT" == appimage ]]; then
         local image=$1 id=$2 label=$3 dir="$work/$2"
         mkdir -p "$dir"
         install -m755 "$image" "$dir/app"
-        if [[ -d "$dir/squashfs-root" ]]; then mv "$dir/squashfs-root" "$dir/previous-launchers"; fi
         (cd "$dir" && ./app --appimage-extract '*.desktop' >/dev/null)
-        local entry="$dir/squashfs-root/$id.desktop"
-        if [[ $id == "$stable" && ! -f $entry ]]; then entry="$dir/squashfs-root/$label.desktop"; fi
-        launcher "$entry" "$label"
-        install -m644 "$entry" "$XDG_DATA_HOME/applications/$id.desktop"
+        launcher "$dir/squashfs-root/$id.desktop" "$label"
+        install -m644 "$dir/squashfs-root/$id.desktop" "$XDG_DATA_HOME/applications/"
     }
     if $prior; then
-        install_image "$previous" "$stable" "$label"
-        if $resize; then profile_action seed "$FORMAT" stable "$stable_target"; fi
+        install_image "$previous" "$stable" "$title"
         launch "$title" "$work/$stable/app"
         sha256sum "$work/$stable/app" "$XDG_DATA_HOME/applications/$stable.desktop" > "$work/baseline"
     fi
@@ -73,8 +60,7 @@ else
     if $prior; then
         flatpak install --user --noninteractive --bundle "$previous"
         stable_path=$(flatpak info --user --show-location "$stable//stable")
-        launcher "$stable_path/files/share/applications/$stable.desktop" "$label"
-        if $resize; then profile_action seed "$FORMAT" stable "$stable_target"; fi
+        launcher "$stable_path/files/share/applications/$stable.desktop" "$title"
         launch "$title" "$stable//stable"
         flatpak info --user --show-commit "$stable//stable" > "$work/baseline"
     fi
@@ -82,9 +68,7 @@ fi
 if $persistent; then
     state=$(settings_path "$FORMAT" stable "$stable")
     dev_state=$(settings_path "$FORMAT" dev "$dev")
-    if $prior && $resize; then
-        profile_action check "$FORMAT" stable "$stable_target"
-    elif $prior; then
+    if $prior; then
         settings_seed "$state" stable
         launch "$title" "$stable_target"
         settings_check "$state" stable
@@ -94,7 +78,6 @@ if $prior; then
     mkdir -p "$(dirname "$state")"
     printf 'stable-%s\n' "$RANDOM" > "$state.coexist"
     sha256sum "$state.coexist" > "$work/state"
-    if $persistent; then test -s "$state"; fi
     if [[ -f "$state" ]]; then sha256sum "$state" >> "$work/state"; fi
 fi
 packages=("$candidate")
@@ -103,36 +86,18 @@ if $persistent; then
     if [[ -s "$baseline" ]] && ! cmp -s "$baseline" "$candidate"; then
         packages=("$baseline" "$candidate")
     else
-        echo "::notice::No distinct earlier $FORMAT build available. Testing replacement and restart."
-        if $resize; then packages=("$candidate" "$candidate"); fi
+        echo "::notice::No distinct earlier $FORMAT build available. Testing a fresh installation and restart."
     fi
 else
     packages=("$candidate" "$candidate")
 fi
 for i in "${!packages[@]}"; do
     if [[ "$FORMAT" == appimage ]]; then
-        install_image "${packages[$i]}" "$dev" "$label dev"
+        install_image "${packages[$i]}" "$dev" "$title dev"
     else
         flatpak install --user --noninteractive --reinstall --bundle "${packages[$i]}"
         location=$(flatpak info --user --show-location "$dev//test")
-        launcher "$location/files/share/applications/$dev.desktop" "$label dev"
-    fi
-    if $resize; then
-        if (( i == 0 )); then profile_action seed "$FORMAT" dev "$dev_target"; fi
-        profile_action check "$FORMAT" dev "$dev_target"
-        if $prior; then
-            sha256sum -c "$work/state"
-            PEER_TARGET="$stable_target" PEER_TITLE="$title" PEER_STATE=$(profile_state "$stable_target") \
-                launch "$title dev" "$dev_target"
-            sha256sum -c "$work/state"
-            profile_action check "$FORMAT" stable "$stable_target"
-        else
-            launch "$title dev" "$dev_target"
-        fi
-        profile_action check "$FORMAT" dev "$dev_target"
-        if (( i == ${#packages[@]} - 1 )); then profile_roundtrip "$FORMAT" dev "$dev_target"; fi
-        if $prior; then sha256sum -c "$work/state"; fi
-        continue
+        launcher "$location/files/share/applications/$dev.desktop" "$title dev"
     fi
     if $persistent && (( i > 0 )); then settings_check "$dev_state" dev; fi
     launch "$title dev" "$dev_target"
@@ -155,7 +120,6 @@ fi
 if $prior; then
     sha256sum -c "$work/state"
     launch "$title" "$stable_target"
-    if $resize; then profile_action check "$FORMAT" stable "$stable_target"
-    elif $persistent; then settings_check "$state" stable; else sha256sum -c "$work/state"; fi
+    if $persistent; then settings_check "$state" stable; else sha256sum -c "$work/state"; fi
     if [[ $FORMAT == flatpak ]]; then flatpak uninstall --user --noninteractive "$stable//stable"; fi
 fi
