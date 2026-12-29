@@ -14,7 +14,7 @@
 - `.github/workflows/version-status.yml` — opt-in read-only version check and isolated commit status reporting. `ci/release.py` waits for that exact run.
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/ubuntu.py` and `ubuntu.yml` — published image selection, native package checks and per-target cache refresh decisions.
-- `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads.
+- `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads. The OCI workflow retains each scanned image digest with its report.
 - `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks in the original display session before rollback.
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.

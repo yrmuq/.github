@@ -167,6 +167,7 @@ jobs:
           trivy convert --format sarif --ignorefile /dev/null --output report/trivy.sarif report/trivy.json
           cp "$RUNNER_TEMP/trivy-cache/db/metadata.json" report/database.json
           date -u +%FT%TZ > report/scanned-at
+          cp metadata.json report/metadata.json
           echo "$COMMIT" > report/source-sha
           echo '[]' > report/policy.json
           if test -f .trivyignore.yaml; then
@@ -175,9 +176,9 @@ jobs:
           fi
           node shared-ci/security/report.mjs "$GATE" report "$COMMIT" report/findings.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && github.event_name == 'schedule' && inputs.mode == 'report'
+        if: always() && (inputs.mode == 'report' || inputs.mode == 'stable')
         with:
           name: trivy-${{ matrix.variant }}-${{ matrix.arch }}
-          path: report/trivy.sarif
+          path: report/
           if-no-files-found: error
           overwrite: true
