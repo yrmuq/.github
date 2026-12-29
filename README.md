@@ -98,6 +98,13 @@ All variants and any companion client share one GitHub draft and a version such 
 
 ### Docker checks and publication
 
+To omit old copies of upgraded Ubuntu packages, name the pinned Ubuntu stage (for example `AS packages`) and start the final stage with the two lines below. The first instruction must copy the complete root filesystem from a named stage in the same Dockerfile. Put the application layers and runtime settings after this copy. Existing Dockerfiles that use pinned Ubuntu throughout need no changes.
+
+```dockerfile
+FROM scratch
+COPY --from=packages / /
+```
+
 Declare image variants and architectures in `.github/project.yml`. The [container fixture](tests/container/project.yml) shows how the startup test receives the local image name in `IMAGE`. Use the `companion` settings only for projects that also distribute a client.
 
 Every scheduled scan must publish one report for each variant and architecture. Use the matrix returned by the [OCI workflow](.github/workflows/oci.yml) to pick up new targets automatically. Add this job under `jobs` in `.github/workflows/trivy.yml` if the scan job is named `images`.

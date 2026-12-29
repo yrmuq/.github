@@ -14,6 +14,7 @@
 - Inherit the published package cache key on later builds to avoid selecting a layer from before the refresh.
 - Recover an incomplete draft only from the same run and the matching reservation in the version commit. Retain the original date so a retry after midnight reproduces the same tree.
 - Match both the package and display server in crash confirmations. A successful X11 launch cannot verify a Wayland failure.
+- Allow an empty final Docker stage only when it first imports a complete named Ubuntu stage. Keep the original pin and package refresh checks on the source stages.
 
 ## Compatibility Workarounds
 
