@@ -134,7 +134,7 @@ jobs:
           sh shared-ci/desktop/setup.sh
           mkdir flatpak-repo
           if yq -e '.desktop.package_layout == "cargo"' .github/project.yml >/dev/null; then
-            sh shared-ci/desktop/install.sh xdotool
+            sh shared-ci/desktop/install.sh xdotool x11-utils xvfb xauth
           fi
           bash shared-ci/desktop/verify.sh candidate
           python3 shared-ci/ci/project.py run upgrade test
