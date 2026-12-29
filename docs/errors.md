@@ -223,6 +223,20 @@
 | `CI-APT-010` | The package cache key must be a SHA-256 digest. |
 | `CI-APT-011` | The dedicated cache input must be a declared text input mounted by each Dockerfile, separate from version files and stage refresh. |
 | `CI-APT-012` | A rebuilt image still has pending package upgrades. Check the package step and mirror freshness. |
+| `CI-APT-013` | The package inventory exceeds the total OCI label budget. |
+| `CI-APT-014` | Published OCI inventory chunks are missing, malformed or oversized. |
+| `CI-APT-015` | A package record is incomplete or contains an invalid package name, version or stage key. |
+| `CI-APT-016` | The local Debian version comparator failed. |
+| `CI-APT-017` | A refreshed Ubuntu index returned no reliable candidate for an intermediate package. |
+| `CI-APT-018` | The stage layout no longer matches the recorded upgrade plan. |
+| `CI-APT-019` | Stage refresh decisions conflict with the release mode or target. |
+| `CI-APT-020` | A BuildKit stage produced a missing, linked or oversized package database. |
+| `CI-APT-021` | A stage contains a duplicate package or a package outside the target architecture. |
+| `CI-APT-022` | A rebuilt stage did not reach a required package version. |
+| `CI-APT-023` | The final image inventory differs from the checked stage records. |
+| `CI-APT-024` | The Dockerfile changed before BuildKit could export stage data. |
+| `CI-APT-025` | The proposed runtime update does not advance the installed version. |
+| `CI-APT-026` | The fixture builder lacks its test tool or the tool leaked into the runtime image. |
 | `CI-PROFILE-042` | Development desktop packages need numbering, a stable title and a separate application ID. |
 | `CI-DESKTOP-008` | The packaged desktop launcher has the wrong channel name. |
 | `CI-WRAP-001` | An externally versioned wrapper must declare only x86_64 Flatpak and vendor commands. |

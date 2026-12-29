@@ -7,18 +7,19 @@ import re
 import subprocess as sp
 import tempfile
 
+import ubuntu_stages as stages
 from assets import api, releases, repo
 from project import docker_targets, local, output, read, require, run
 from registry import verified_targets
 
 LABEL = 'io.github.yrmuq.apt-key'
 KEY = re.compile(r'[a-f0-9]{64}|')
-PROBE = """
+INDEX = """
 set -eu
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 --error-on=any update >&2
-apt-get -s --no-install-recommends upgrade
 """
+PROBE = INDEX + "apt-get -s --no-install-recommends upgrade"
 
 
 def upgrades(report):
@@ -29,16 +30,17 @@ def upgrades(report):
     return items
 
 
-def probe(ref):
+def probe(ref, packages=None):
     try:
+        command = PROBE if packages is None else INDEX + 'apt-cache policy "$@"'
         text = run('docker', 'run', '--rm', '--user', '0', '--security-opt=no-new-privileges',
-                   '--entrypoint', '/bin/sh', ref, '-ec', PROBE, timeout=600)
+                   '--entrypoint', '/bin/sh', ref, '-ec', command, 'sh', *(packages or []), timeout=600)
     except (sp.SubprocessError, OSError) as exc:
         raise RuntimeError('CI-APT-002: Unable to check Ubuntu package indexes') from exc
-    return upgrades(text)
+    return upgrades(text) if packages is None else text
 
 
-def target(image, refs, arch, version, commit):
+def target(image, refs, arch, version, commit, stage_count=0):
     index = json.loads(run('skopeo','inspect','--no-creds','--raw',f'docker://{image}:{version}'))
     matches = [image+'@'+m['digest'] for m in index['manifests']
                if m['platform']['os']=='linux' and m['platform']['architecture']==arch]
@@ -52,6 +54,10 @@ def target(image, refs, arch, version, commit):
     require(config['architecture']==arch and labels['org.opencontainers.image.revision']==commit
             and labels['org.opencontainers.image.version']==version and KEY.fullmatch(key),
             'CI-APT-004: Published image metadata changed')
+    if stage_count:
+        require(labels.get('org.opencontainers.image.source') == 'https://github.com/'+repo,
+                'CI-APT-004: Published image metadata changed')
+        return ref, key, stages.inventory(labels)
     return ref, key
 
 
@@ -74,11 +80,19 @@ def plan(p, arch, check):
     for row in rows:
         name = row['variant']
         image = registry+('' if name=='default' else '-'+name)
-        ref, key = target(image, images[image], arch, version, commit)
+        count = len(stages.stages(spec, name))
+        ref, key, *records = target(image, images[image], arch, version, commit, count)
         updates = probe(ref) if check else []
-        if updates:
-            key = hashlib.sha256(json.dumps([ref,updates]).encode()).hexdigest()
-        result[name] = dict(key=key, refresh=bool(updates))
+        if count:
+            decisions = stages.plan(ref, records[0], count, updates, check, lambda names: probe(ref, names))
+            result[name] = dict(key=key, refresh=any(d['expected'] for d in decisions), stages=decisions)
+            for i, decision in enumerate(decisions[:-1]):
+                for package, candidate in decision['expected'].items():
+                    print(f'{name} linux/{arch} stage {i}: {package} -> {candidate}')
+        else:
+            if updates:
+                key = hashlib.sha256(json.dumps([ref,updates]).encode()).hexdigest()
+            result[name] = dict(key=key, refresh=bool(updates))
         if check:
             print(f'{name} linux/{arch} at {version}: {len(updates)} Ubuntu upgrades')
             for package, candidate in updates:
@@ -96,9 +110,13 @@ def verified_plan(p, reports, last, commit, weekly):
                 'CI-APT-007: Package report belongs to another release')
         for variant, item in report['targets'].items():
             require((arch,variant) in expected and type(item['refresh']) is bool
-                    and KEY.fullmatch(item['key']) and (not item['refresh'] or (weekly and item['key'])),
+                    and KEY.fullmatch(item['key']) and (not item['refresh'] or weekly and (item['key'] or 'stages' in item)),
                     'CI-APT-008: Invalid package refresh decision')
-            result[variant+'/'+arch] = dict(key=item['key'],refresh=item['refresh'])
+            decision = dict(key=item['key'],refresh=item['refresh'])
+            if 'stages' in item:
+                stages.verify_plan(item['stages'], weekly, item['refresh'])
+                decision['stages'] = item['stages']
+            result[variant+'/'+arch] = decision
     require(len(result)==len(expected)>0, 'CI-APT-009: Missing image package report')
     return result
 
