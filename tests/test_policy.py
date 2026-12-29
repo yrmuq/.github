@@ -18,6 +18,19 @@ class Policy(unittest.TestCase):
         with self.assertRaises(ValueError):
             project.validate(dict(p, inputs=['../outside']))
 
+    def test_container_release_checkouts(self):
+        for name in ('oci', 'docker-dev', 'docker-release', 'docker-upload', 'docker-recover',
+                     'trivy', 'reserve', 'version-status', 'ubuntu', 'sync-dev', 'validate'):
+            jobs = project.yaml(f'.github/workflows/{name}.yml')['jobs']
+            for job in jobs.values():
+                for step in job.get('steps', []):
+                    if not step.get('uses', '').startswith('actions/checkout@'):
+                        continue
+                    options = step.get('with', {})
+                    if 'repository' not in options:
+                        self.assertIs(options.get('sparse-checkout-cone-mode'), False, name)
+                        self.assertIn('!**/*.[eE][nN][vV]*', options['sparse-checkout'].splitlines(), name)
+
     def test_workflow_pins(self):
         for f in Path('.github/workflows').glob('*.yml'):
             for line in f.read_text().splitlines():
