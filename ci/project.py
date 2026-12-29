@@ -74,6 +74,11 @@ def validate_settings(desktop):
     require(isinstance(dev, str) and Path(dev).parts and not Path(dev).is_absolute()
             and '..' not in Path(dev).parts and Path(dev) != Path(desktop['config']),
             'CI-PROFILE-044: Expected distinct settings paths')
+    if 'resize' in settings:
+        require(settings['resize'] is True and settings['area']=='config' and
+                re.fullmatch('[a-z][a-z0-9-]*', desktop.get('display_name','')) and
+                Path(dev).suffix == Path(desktop['config']).suffix in ('.json','.toml'),
+                'CI-PROFILE-049: Invalid desktop resize fixture')
     stable, test = settings.get('stable'), settings.get('dev')
     require(all(isinstance(values, dict) and values and
                 all(isinstance(k, str) and k and isinstance(v, str) and v for k,v in values.items())
@@ -131,8 +136,7 @@ def validate(p):
                 'CI-WRAP-001: Expected a single externally versioned Flatpak')
         m = yaml(local(d['manifest']))
         require(m['app-id'] == p['id'] and m['runtime'] == 'org.freedesktop.Platform'
-                and f"FREEDESKTOP_RUNTIME={m['runtime-version']}" in
-                (ROOT/'desktop/platform.env').read_text().splitlines()
+                and m['runtime-version'] == json.loads((ROOT/'desktop/toolchains.json').read_text())['freedesktop']
                 and d['libraries'] in m['modules'] and local(d['libraries'])
                 and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', value)
                         for value in (d['remote'], d['manifest'], d['libraries']))
@@ -158,8 +162,7 @@ def validate(p):
         m = yaml(local(d['manifest']))
         require(m['app-id'] == p['id'], 'CI-PROFILE-018: Flatpak identity')
         require(m['runtime'] != 'org.freedesktop.Platform' or
-                f"FREEDESKTOP_RUNTIME={m['runtime-version']}" in
-                (ROOT/'desktop/platform.env').read_text().splitlines(), 'CI-PROFILE-019: Flatpak runtime mismatch')
+                m['runtime-version'] == json.loads((ROOT/'desktop/toolchains.json').read_text())['freedesktop'], 'CI-PROFILE-019: Flatpak runtime mismatch')
         for k in ('title','remote','key'):
             require(re.fullmatch('[a-zA-Z0-9._-]+', d[k]) and d[k] not in ('.','..'), f'CI-PROFILE-020: Invalid desktop identifier {k}')
         require(re.fullmatch(r'https://[\w.-]+/[\w./-]*/', d['url'])
@@ -264,6 +267,11 @@ def plan(p):
             if profile == 'docker':
                 check_image_reports(p, scan['jobs'])
             else:
+                for caller_name, shared_name in [('dev','dev-draft'), ('release','release'), ('trivy','trivy')]:
+                    jobs = yaml(f'.github/workflows/{caller_name}.yml')['jobs']
+                    expected = f'yrmuq/.github/.github/workflows/{shared_name}.yml@main'
+                    require(sum(job.get('uses') == expected for job in jobs.values()) == 1,
+                            'CI-PROFILE-050: Missing shared desktop workflow')
                 caller = Path('.github/workflows/verify-packages.yml')
                 if caller.is_file():
                     jobs = yaml(local(caller))['jobs']

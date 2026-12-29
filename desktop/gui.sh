@@ -6,10 +6,25 @@ session=${2:?display server required}
 package=${3:?AppImage path or Flatpak application ID required}
 gui_test_dir=$(mktemp -d)
 app_pid=
+peer_pid=
 compositor_pid=
 cleanup() {
-    if [ -n "$app_pid" ]; then kill "$app_pid" 2>/dev/null || true; fi
-    if [ -n "$compositor_pid" ]; then kill "$compositor_pid" 2>/dev/null || true; fi
+    for pid in "$app_pid" "$peer_pid"; do
+        if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || true
+            attempts=0
+            while kill -0 "$pid" 2>/dev/null && [ "$attempts" -lt 20 ]; do
+                attempts=$((attempts + 1))
+                sleep 0.1
+            done
+            if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    if [ -n "$compositor_pid" ]; then
+        kill "$compositor_pid" 2>/dev/null || true
+        wait "$compositor_pid" 2>/dev/null || true
+    fi
     rm -rf "$gui_test_dir"
 }
 trap cleanup EXIT
@@ -71,7 +86,11 @@ if [ "$format" = flatpak ]; then
     if [ "$session" = wayland ]; then
         set -- flatpak run --nosocket=x11 --nosocket=fallback-x11 --env=WAYLAND_DEBUG=client "$package"
     else
-        set -- flatpak run --nosocket=wayland "$package"
+        if [ -n "${PROFILE_STATE:-}" ]; then
+            set -- flatpak run --nosocket=wayland --env=XDG_STATE_HOME="$PROFILE_STATE" "$package"
+        else
+            set -- flatpak run --nosocket=wayland "$package"
+        fi
     fi
 else
     set -- "$package"
@@ -82,10 +101,31 @@ fail() {
     echo "$1" >&2
     tail -n 120 "$log" >&2
     if ! kill -0 "$app_pid" 2>/dev/null; then
+        if [ "${PROBE_STARTUP:-}" = true ]; then
+            if [ "$session" = wayland ]; then
+                kill -0 "$compositor_pid" 2>/dev/null || exit 1
+            else
+                xwininfo -root >/dev/null || exit 1
+            fi
+        fi
+        if grep -Eiq 'cannot open display|could not connect to (the )?(display|Wayland)|error while loading shared libraries|^error: (app|runtime|Failed to (mount|open))|^bwrap:|^FUSE|network is unreachable|out of memory|no space left' "$log"; then exit 1; fi
         status=0
         wait "$app_pid" || status=$?
         app_pid=
-        case "$status" in 134|139) exit "$status" ;; esac
+        case "$status" in
+            134|139) exit "$status" ;;
+            0|125|126|127) exit 1 ;;
+            *) if [ "${PROBE_STARTUP:-}" = true ] && [ "$status" -lt 125 ]; then exit 70; fi ;;
+        esac
+    fi
+    if [ "${PROBE_STARTUP:-}" = true ] && [ "${i:-0}" -ge 100 ] && kill -0 "$app_pid" 2>/dev/null; then
+        if [ "$session" = wayland ]; then
+            kill -0 "$compositor_pid" 2>/dev/null || exit 1
+            grep -q 'wl_display' "$log" || exit 1
+        else
+            xwininfo -root >/dev/null || exit 1
+        fi
+        exit 71
     fi
     exit 1
 }
@@ -101,12 +141,12 @@ rendered() {
     else
         expected=${X11_TITLE:?expected X11 title}
         if [ "${EXACT_TITLE:-}" = true ]; then expected="\"$expected\""; fi
-        window=$(xwininfo -root -tree | awk -v title="$expected" '$1 ~ /^0x/ && index($0,title) && !found {print $1; found=1}')
+        window=$(xwininfo -root -tree | awk -v title="$expected" -v width="${EXPECT_WIDTH:-}" '$1 ~ /^0x/ && index($0,title) && (!width || index($0," "width"x")) && !found {print $1; found=1}')
         [ -n "$window" ]
     fi
 }
 
-"$@" --window > "$log" 2>&1 &
+"$@" "${LAUNCH_OPTION:---window}" > "$log" 2>&1 &
 app_pid=$!
 i=0
 until rendered; do
@@ -115,14 +155,36 @@ until rendered; do
     [ "$i" -lt 100 ] || fail "CI-DESKTOP-002: $format did not render on $session"
     sleep 0.25
 done
+if [ -n "${RESIZE_WIDTH:-}" ]; then
+    test "$session" = x11
+    timeout 10 xdotool windowsize --sync "$window" "$RESIZE_WIDTH" 667
+    EXPECT_WIDTH=$RESIZE_WIDTH
+fi
 sleep 3
 if ! kill -0 "$app_pid" 2>/dev/null || ! rendered; then
     fail "CI-DESKTOP-009: $format did not stay open on $session"
 fi
 check_log
+if [ -n "${PEER_TARGET:-}" ]; then
+    if [ "$format" = flatpak ]; then
+        set -- flatpak run --nosocket=wayland --env=XDG_STATE_HOME="$PEER_STATE" "$PEER_TARGET"
+    else
+        set -- "$PEER_TARGET"
+    fi
+    "$@" --window > "$gui_test_dir/peer.log" 2>&1 &
+    peer_pid=$!
+    i=0
+    until xwininfo -root -tree | grep -Fq "\"$PEER_TITLE\""; do
+        kill -0 "$peer_pid" || fail "CI-DESKTOP-009: Stable application exited"
+        i=$((i + 1))
+        [ "$i" -lt 100 ] || fail "CI-DESKTOP-002: Stable window missing"
+        sleep 0.25
+    done
+    kill -0 "$app_pid" && rendered || fail "CI-DESKTOP-009: Development window disappeared"
+fi
 # Opt in only for applications that exit on a normal window close.
 if [ -z "${CLEAN_CLOSE:-}" ] && command -v yq >/dev/null 2>&1 && [ -f .github/project.yml ]; then
-    CLEAN_CLOSE=$(yq -r '.desktop.settings != null' .github/project.yml)
+    CLEAN_CLOSE=$(yq -r '.desktop.settings != null and .desktop.settings.resize != true' .github/project.yml)
 fi
 if [ "${CLEAN_CLOSE:-false}" = true ]; then
     if [ "$session" = wayland ]; then
@@ -143,7 +205,11 @@ if [ "${CLEAN_CLOSE:-false}" = true ]; then
     if [ "$status" != 0 ]; then
         tail -n 120 "$log" >&2
         echo "CI-DESKTOP-011: Application exited with status $status" >&2
-        case "$status" in 134|139) exit "$status" ;; esac
+        case "$status" in
+            134|139) exit "$status" ;;
+            0|125|126|127) exit 1 ;;
+            *) if [ "${PROBE_STARTUP:-}" = true ] && [ "$status" -lt 125 ]; then exit 70; fi ;;
+        esac
         exit 1
     fi
     check_log

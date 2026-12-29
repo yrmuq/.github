@@ -25,6 +25,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - if: github.repository == 'yrmuq/.github' && github.event_name == 'pull_request'
         run: test "${{ needs.scan.result }}" = success
       - run: |
@@ -53,5 +57,9 @@ jobs:
           ref: main
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - if: github.repository != 'yrmuq/.github'
         run: python3 shared-ci/ci/project.py plan

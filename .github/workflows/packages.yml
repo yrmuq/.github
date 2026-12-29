@@ -41,6 +41,10 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - id: project
         run: |
           test "$(git rev-parse HEAD)" = "${{ inputs.source }}"
@@ -49,7 +53,7 @@ jobs:
           if [ "$(yq -r '.profile' .github/project.yml)" = desktop ]; then
             echo "X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)" >> "$GITHUB_ENV"
           fi
-          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
+          jq -er '"FREEDESKTOP_RUNTIME=\(.freedesktop)"' shared-ci/desktop/toolchains.json >> "$GITHUB_ENV"
       - name: Stop superseded work before build
         if: inputs.mode == 'dev' || (inputs.mode == 'check' && github.event_name == 'pull_request')
         env:
@@ -66,8 +70,9 @@ jobs:
         id: tool
         if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.ecosystem == 'cargo'
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
+          rust=$(jq -er .rust shared-ci/desktop/toolchains.json)
+          rustup toolchain install "$rust" --profile minimal --component rustfmt --component clippy
+          rustup default "$rust"
           echo "version=$(rustc -vV | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.tool.outputs.version != '' && matrix.format != 'flatpak'
@@ -83,14 +88,15 @@ jobs:
             ~/.local/share/flatpak
             ~/.cache/flatpak
             .flatpak-builder
-          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}-${{ hashFiles('shared-ci/desktop/platform.env') }}
-      - name: Set up Node.js projects
+          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}-${{ hashFiles('shared-ci/desktop/toolchains.json') }}
+      - name: Set up Node.js for package checks
         id: node
-        if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.ecosystem == 'npm'
+        if: contains(inputs.reused, matrix.format) == false && (steps.project.outputs.ecosystem == 'npm' || steps.project.outputs.profile == 'desktop')
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-          cache: npm
+          package-manager-cache: false
+          cache: ${{ steps.project.outputs.ecosystem == 'npm' && 'npm' || '' }}
           cache-dependency-path: package-lock.json
       - if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.profile == 'desktop'
         run: sh shared-ci/desktop/setup.sh

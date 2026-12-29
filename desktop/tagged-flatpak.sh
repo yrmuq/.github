@@ -7,6 +7,14 @@ arch=$(uname -m)
 bundle="$name-$arch.flatpak"
 ref="$name.flatpakref"
 commit_error() { echo 'CI-DESKTOP-013: Flatpak commit differs from the tagged package' >&2; exit 1; }
+if [[ "$1" == download ]]; then
+    [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    [[ "$name" == "$(yq -er .name .github/project.yml)" && "$id" == "$(yq -er .id .github/project.yml)" ]]
+    cd "$(mktemp -d "$RUNNER_TEMP/package-XXXXXXXX")"
+    gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -p "$ref" -p "$bundle"
+    unset GH_TOKEN
+    for file in "$ref" "$bundle"; do grep -Fx "$(sha256sum "$file")" SHA256SUMS; done
+fi
 if [[ "$1" == channel ]]; then
     sed -n 's/^GPGKey=//p' "$ref" | base64 -d > channel-key.gpg
     flatpak remote-add --user --gpg-import=channel-key.gpg channel "$(sed -n 's/^Url=//p' "$ref")"

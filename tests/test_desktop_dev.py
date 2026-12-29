@@ -152,6 +152,8 @@ class Desktop(unittest.TestCase):
         workflows = {'dev':{'on':{'push':dev}},'release':{'on':{'schedule':[{'cron':'0 17 * * 5'}]}},
                      'trivy':{'on':scan},'verify-packages':{'jobs':{'verify':{'with':values,
                          'uses':'yrmuq/.github/.github/workflows/verify-packages.yml@main'}}}}
+        for name, target in [('dev','dev-draft'), ('release','release'), ('trivy','trivy')]:
+            workflows[name]['jobs'] = {'check': {'uses':f'yrmuq/.github/.github/workflows/{target}.yml@main'}}
         for name in workflows:
             (root/(name+'.yml')).touch()
         with patch.object(project,'yaml',side_effect=lambda path: workflows[Path(path).stem]), \
@@ -161,7 +163,7 @@ class Desktop(unittest.TestCase):
                 self.assertEqual(project.plan(profile),[])
             with patch.object(project,'changed',return_value=True):
                 self.assertEqual(project.plan(profile),profile['formats'])
-            for data, key in [(dev,'branches'),(scan,'schedule'),(values,'app_id'),(values,'app')]:
+            for data, key in [(workflows['trivy']['jobs']['check'],'uses'),(dev,'branches'),(scan,'schedule'),(values,'app_id'),(values,'app')]:
                 with patch.dict(data,{key:'incorrect'}), self.assertRaises(ValueError):
                     project.plan(profile)
 

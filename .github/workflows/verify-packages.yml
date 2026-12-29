@@ -36,7 +36,10 @@ jobs:
           repository: yrmuq/.github
           ref: main
           path: shared-ci
-          sparse-checkout: desktop
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /desktop/
+            !**/*.[eE][nN][vV]*
           persist-credentials: false
       - name: Install only the test compositors and package manager
         env:
@@ -138,9 +141,13 @@ jobs:
           ref: main
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - if: steps.live.outputs.current == 'true'
         run: |
-          sh shared-ci/desktop/install.sh dbus-daemon flatpak xvfb xauth
+          sh shared-ci/desktop/install.sh dbus-daemon flatpak xvfb xauth xdotool x11-utils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub it.mijorus.gearlever
       - name: Verify the embedded update sources with Gear Lever

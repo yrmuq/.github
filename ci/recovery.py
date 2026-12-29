@@ -133,6 +133,7 @@ def probe(p,record,kind,session=None):
         path.chmod(0o755)
         env['APPIMAGE_EXTRACT_AND_RUN']='1'
     env['X11_TITLE']=p['desktop']['title']
+    env['PROBE_STARTUP']='true'
     script=Path(__file__).resolve().parents[1]/'desktop/gui.sh'
     target=p['id']+'//stable' if kind=='flatpak' else str(path.resolve())
     command=['dbus-run-session','--']
@@ -173,7 +174,7 @@ def confirm(p,tag):
         targets=[({'docker':'docker','android':'apk'}[p['profile']], None)]
     for kind,session in targets:
         code=probe(p,evidence['bad'],kind,session)
-        if code not in (-6,-11,134,139):
+        if code not in (-6,-11,134,139) and not (session and code in (70,71) and evidence['prior']):
             continue
         if evidence['prior']:
             require(probe(p,evidence['prior'],kind,session)==0,'CI-RECOVERY-013: No working baseline')
@@ -193,7 +194,9 @@ def verified():
     require(kind in ('AppImage','flatpak','docker','apk'),'CI-RECOVERY-016: Invalid format')
     if kind in ('AppImage','flatpak'):
         require(data.pop('session',None) in ('wayland','x11'),'CI-RECOVERY-024: Unknown display session')
-    require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')
+    code=data.pop('signal')
+    require(code in (-6,-11,134,139) or (kind in ('AppImage','flatpak') and code in (70,71) and data['prior']),
+            'CI-RECOVERY-017: Unconfirmed failure')
     require(data==select(data['bad']['tag']),'CI-RECOVERY-018: Live release changed')
     return data
 
@@ -244,7 +247,11 @@ if __name__=='__main__':
     if task=='cancel':
         cancel(int(os.environ['RID']),os.environ['COMMIT'])
     elif task=='probe':
-        confirm(p,os.environ['TAG'])
+        try:
+            confirm(p,os.environ['TAG'])
+        except (ValueError, KeyError, OSError, sp.SubprocessError):
+            print('::warning::Release retained. A package, network or host failure needs manual review.')
+            raise
     elif task=='restore':
         restore(p)
     elif task=='withdraw':
