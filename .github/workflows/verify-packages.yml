@@ -33,8 +33,11 @@ jobs:
           repository: yrmuq/.github
           ref: main
           path: shared-ci
-          sparse-checkout: desktop
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /desktop/
+            !**/*.[eE][nN][vV]*
       - name: Install only the test compositors and package manager
         env:
           FORMAT: ${{ matrix.format }}
@@ -109,7 +112,14 @@ jobs:
           ref: main
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - run: |
+          if yq -e '.desktop.package_layout == "cargo"' .github/project.yml >/dev/null; then
+            sh shared-ci/desktop/install.sh xdotool x11-utils
+          fi
           sh shared-ci/desktop/install.sh dbus-daemon flatpak xvfb xauth
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub it.mijorus.gearlever

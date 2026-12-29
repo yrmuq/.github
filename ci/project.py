@@ -10,7 +10,7 @@ import sys
 
 IGNORED = ['README.md', 'VERSION', '.trivyignore.yaml', 'renovate.json',
            '.github/**', 'docs/**', 'chit/**', 'assets/**']
-PROGRAM_PATHS = ('.', *(':(exclude)' + item for item in IGNORED))
+PROGRAM_PATHS = ('.', ':(exclude,icase,glob)**/*.env*', *(':(exclude)' + item for item in IGNORED))
 PROFILES = {'flatpak-wrapper', 'android', 'desktop', 'cli', 'web', 'docker', 'library', 'infrastructure', 'documentation'}
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,6 +66,27 @@ def changed(before, after):
     return bool(git('diff', '--name-only', '--no-renames', before, after, '--', *PROGRAM_PATHS))
 
 
+def cargo_layout(p):
+    return p['profile'] == 'desktop' and p['desktop'].get('package_layout') == 'cargo'
+
+
+def validate_cargo_layout(p):
+    d = p['desktop']
+    settings = d.get('settings', {})
+    config = Path(d['config'])
+    other = Path(settings.get('dev_config', ''))
+    require(p['ecosystem'] == 'cargo' and d.get('dev_id') and d.get('numbered_dev')
+            and re.fullmatch('[a-z][a-z0-9-]*', d.get('display_name', ''))
+            and settings.get('area') == 'config' and settings.get('resize') is True
+            and config.suffix == other.suffix and config.suffix in ('.json', '.toml')
+            and config.parent != other.parent and not other.is_absolute() and '..' not in other.parts
+            and all(settings.get(k, {}).get('language') for k in ('dev', 'stable'))
+            and settings['dev']['language'] != settings['stable']['language']
+            and p['commands'].get('flatpak') == 'bash shared-ci/desktop/cargo/flatpak.sh'
+            and p['commands'].get('gear') == 'node shared-ci/desktop/cargo/gear-lever.mjs'
+            and local('packaging/tests/profile.json'), 'CI-PROFILE-049: Invalid Cargo desktop layout')
+
+
 def validate(p):
     require(set(p) <= {'profile','name','id','ecosystem','architectures','formats','versions',
                        'inputs','commands','android','desktop','docker','assets','cache','version_status'}, 'CI-PROFILE-003: Unknown project option')
@@ -116,8 +137,7 @@ def validate(p):
                 'CI-WRAP-001: Expected a single externally versioned Flatpak')
         m = yaml(local(d['manifest']))
         require(m['app-id'] == p['id'] and m['runtime'] == 'org.freedesktop.Platform'
-                and f"FREEDESKTOP_RUNTIME={m['runtime-version']}" in
-                (ROOT/'desktop/platform.env').read_text().splitlines()
+                and m['runtime-version'] == json.loads((ROOT/'desktop/runtime.json').read_text())['freedesktop']
                 and d['libraries'] in m['modules'] and local(d['libraries'])
                 and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', value)
                         for value in (d['remote'], d['manifest'], d['libraries']))
@@ -135,14 +155,15 @@ def validate(p):
                     and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*){2,}', d['dev_id'])
                     and d['dev_id'] != p['id'] and not d['title'].endswith(' dev'),
                     'CI-PROFILE-042: Expected a distinct desktop development ID and stable title')
+        if cargo_layout(p):
+            validate_cargo_layout(p)
         if d.get('numbered_dev'):
             require(p['ecosystem'] == 'cargo' and {'Cargo.toml', 'Cargo.lock'} <= set(p['versions']),
                     'CI-PROFILE-017: Numbered desktop builds require Cargo version files')
         m = yaml(local(d['manifest']))
         require(m['app-id'] == p['id'], 'CI-PROFILE-018: Flatpak identity')
         require(m['runtime'] != 'org.freedesktop.Platform' or
-                f"FREEDESKTOP_RUNTIME={m['runtime-version']}" in
-                (ROOT/'desktop/platform.env').read_text().splitlines(), 'CI-PROFILE-019: Flatpak runtime mismatch')
+                m['runtime-version'] == json.loads((ROOT/'desktop/runtime.json').read_text())['freedesktop'], 'CI-PROFILE-019: Flatpak runtime mismatch')
         for k in ('title','remote','key'):
             require(re.fullmatch('[a-zA-Z0-9._-]+', d[k]) and d[k] not in ('.','..'), f'CI-PROFILE-020: Invalid desktop identifier {k}')
         require(re.fullmatch(r'https://[\w.-]+/[\w./-]*/', d['url'])
@@ -260,7 +281,8 @@ def plan(p):
         fingerprint.update(hashlib.sha256(local(item).read_bytes()).digest())
     numbered = (profile == 'desktop' and p['desktop'].get('numbered_dev', False)
                 or profile == 'library' and p['ecosystem'] == 'npm')
-    output(isolated=json.dumps(bool(p.get("desktop", {}).get("dev_id"))), numbered=json.dumps(numbered), inputs=fingerprint.hexdigest(), profile=profile,
+    output(cargo_layout=json.dumps(cargo_layout(p)),
+           isolated=json.dumps(bool(p.get("desktop", {}).get("dev_id"))), numbered=json.dumps(numbered), inputs=fingerprint.hexdigest(), profile=profile,
            revision=ref, targets=json.dumps(targets), name=p['name'],
            architectures=json.dumps(p['architectures']), ecosystem=p['ecosystem'])
     return targets

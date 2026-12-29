@@ -233,3 +233,8 @@
 | `CI-WRAP-010` | The verified fallback is not the latest public release. |
 | `CI-WRAP-011` | The release selected for removal changed during recovery. |
 | `CI-WRAP-012` | The named Flatpak operation failed at the reported command. |
+| `CI-DESKTOP-009` | The process exited early or its main window disappeared. |
+| `CI-DESKTOP-010` | The application log reported a loader, graphics, font or display failure. |
+| `CI-DESKTOP-012` | The application settings were missing or changed unexpectedly after restart. |
+| `CI-DESKTOP-013` | The installed Flatpak commit differs from the expected build. |
+| `CI-PROFILE-049` | The profile does not specify supported settings files and a display name for resize checks. |

@@ -28,3 +28,4 @@
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.
 - `desktop/coexist.sh` checks opt-in desktop identities, launchers and stable state through installation, replacement and removal of the test package.
 - `ci/wrapper.py`, `desktop/wrapper.sh` and `flatpak-wrapper.yml` handle vendor-versioned Flatpaks with a single stable channel, including verified rollback. `desktop/wrapper-index.py` renders the update directory.
+- `desktop/cargo/` holds AppImage and Flatpak packaging, Gear Lever, upgrade and side-by-side installation checks for the Cargo desktop layout.

@@ -23,3 +23,4 @@
 ## External Compatibility Constraints
 
 - A vendor-versioned Flatpak can have multiple wrapper builds at one tag. Match the package and wrapper fingerprints before skipping a scheduled build. Keep the existing download names and signed update origin.
+- Use the Cargo desktop layout only when `desktop.package_layout: cargo` is explicit. Other Rust applications keep their existing package and test commands.

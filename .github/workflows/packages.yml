@@ -40,6 +40,10 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - id: project
         run: |
           test "$(git rev-parse HEAD)" = "${{ inputs.source }}"
@@ -48,13 +52,17 @@ jobs:
           if [ "$(yq -r '.profile' .github/project.yml)" = desktop ]; then
             echo "X11_TITLE=$(yq -r '.desktop.title' .github/project.yml)" >> "$GITHUB_ENV"
           fi
-          cat shared-ci/desktop/platform.env >> "$GITHUB_ENV"
+          jq -er '"FREEDESKTOP_RUNTIME=\(.freedesktop)"' shared-ci/desktop/runtime.json >> "$GITHUB_ENV"
       - name: Set up Cargo projects
         id: tool
         if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.ecosystem == 'cargo'
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
+          rust=stable
+          if [ "${{ steps.project.outputs.cargo_layout }}" = true ]; then
+            rust=$(jq -er .rust shared-ci/desktop/cargo/toolchain.json)
+          fi
+          rustup toolchain install "$rust" --profile minimal --component rustfmt --component clippy
+          rustup default "$rust"
           echo "version=$(rustc -vV | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.tool.outputs.version != '' && matrix.format != 'flatpak'
@@ -71,7 +79,13 @@ jobs:
             ~/.local/share/flatpak
             ~/.cache/flatpak
             .flatpak-builder
-          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}-${{ hashFiles('shared-ci/desktop/platform.env') }}
+          key: flatpak-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ steps.tool.outputs.version }}-${{ steps.project.outputs.inputs }}-${{ hashFiles('shared-ci/desktop/runtime.json') }}
+      - name: Set up Node.js for Cargo desktop tests
+        if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.cargo_layout == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
       - name: Set up Node.js projects
         id: node
         if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.ecosystem == 'npm'
@@ -96,7 +110,12 @@ jobs:
         if: contains(inputs.reused, matrix.format) == false && steps.project.outputs.isolated == 'true' && inputs.mode != 'stable'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash shared-ci/desktop/coexist.sh
+        run: |
+          if [ "${{ steps.project.outputs.cargo_layout }}" = true ]; then
+            bash shared-ci/desktop/cargo/coexist.sh
+          else
+            bash shared-ci/desktop/coexist.sh
+          fi
       - if: contains(inputs.reused, matrix.format) == false && inputs.dev_version != ''
         run: python3 shared-ci/ci/development.py rename
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
