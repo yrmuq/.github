@@ -37,6 +37,12 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/
+            /security/
+            /tests/distribution.mjs
+            !**/*.[eE][nN][vV]*
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -77,6 +83,12 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/
+            /security/
+            /tests/distribution.mjs
+            !**/*.[eE][nN][vV]*
       - name: Resolve the exact scan source
         id: target
         env:
