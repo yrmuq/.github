@@ -76,13 +76,14 @@ def container_probe(record,variant):
 
 
 def probe(p,record,kind):
-    if kind=='apk':
-        name=p['name']+'-'+record['tag'][1:]+'.apk'
+    if kind in ('apk','foss-apk'):
+        suffix = '-foss' if kind == 'foss-apk' else ''
+        name=p['name']+suffix+'-'+record['tag'][1:]+'.apk'
         path=fetch(record,name,record['tag'])
-        app=p['id']
+        app=p['id'] + ('.foss' if suffix else '')
         run('adb','install',str(path))
         run('adb','logcat','-c')
-        run('adb','shell','am','start','-W','-n',app+'/'+app+p['android']['activity'])
+        run('adb','shell','am','start','-W','-n',app+'/'+p['id']+p['android']['activity'])
         run('sleep','6')
         logs=run('adb','logcat','-b','crash','-d')
         alive=sp.run(['adb','shell','pidof',app]).returncode==0
@@ -113,7 +114,8 @@ def probe(p,record,kind):
 
 def confirm(p,tag):
     evidence=select(tag)
-    for kind in {'docker':['docker'],'android':['apk']}.get(p['profile'],['AppImage','flatpak']):
+    apks = ['apk', 'foss-apk'] if p.get('android', {}).get('flavors') else ['apk']
+    for kind in {'docker':['docker'],'android':apks}.get(p['profile'],['AppImage','flatpak']):
         code=probe(p,evidence['bad'],kind)
         if code not in (-6,-11,134,139):
             continue
@@ -129,7 +131,7 @@ def verified():
     a,b=os.environ['FIRST'],os.environ['SECOND']
     require(a and a==b,'CI-RECOVERY-015: Inconsistent evidence')
     data=json.loads(a)
-    require(data.pop('kind') in ('AppImage','flatpak','docker','apk'),'CI-RECOVERY-016: Invalid format')
+    require(data.pop('kind') in ('AppImage','flatpak','docker','apk','foss-apk'),'CI-RECOVERY-016: Invalid format')
     require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')
     require(data==select(data['bad']['tag']),'CI-RECOVERY-018: Live release changed')
     return data

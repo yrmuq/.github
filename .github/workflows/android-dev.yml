@@ -1,10 +1,14 @@
 name: Development APK
 on:
   workflow_call:
+    inputs:
+      include_foss: {type: boolean, default: false}
     secrets:
       STORE: {required: true}
       PASSWORD: {required: true}
 permissions: {contents: read}
+env:
+  INCLUDE_FOSS: ${{ inputs.include_foss }}
 concurrency:
   group: android-dev-${{ github.sha }}
   queue: max
@@ -17,6 +21,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       revision: ${{ steps.plan.outputs.revision }}
       previous: ${{ steps.plan.outputs.previous }}
+      coexist: ${{ steps.plan.outputs.coexist }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +41,7 @@ jobs:
         if: steps.plan.outputs.previous == 'True'
         with:
           name: previous-android
-          path: previous.apk
+          path: previous*.apk
           if-no-files-found: error
           overwrite: true
   android:
@@ -47,6 +52,8 @@ jobs:
       source: ${{ github.sha }}
       revision: ${{ needs.plan.outputs.revision }}
       mode: dev
+      include_foss: ${{ inputs.include_foss }}
+      coexist: ${{ needs.plan.outputs.coexist == 'True' }}
       version: ${{ needs.plan.outputs.version }}
       previous: ${{ needs.plan.outputs.previous == 'True' }}
     secrets:

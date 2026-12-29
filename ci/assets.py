@@ -58,10 +58,17 @@ def desktop_asset(p, fmt, version=''):
     return base + '-x86_64.' + ('AppImage' if fmt == 'appimage' else 'flatpak')
 
 
+def android_packages(p, version, include_optional=True):
+    suffixes = ['']
+    if include_optional and p['android'].get('flavors'):
+        suffixes.append('-foss')
+    return [p['name'] + suffix + '-' + version + '.apk' for suffix in suffixes]
+
+
 def files(p, stable=False):
     if p['profile']=='android':
         require(stable, 'CI-ASSETS-006: Use Android draft publishing')
-        names=[p['name']+'-'+Path('VERSION').read_text().strip()+'.apk']
+        names=android_packages(p, Path('VERSION').read_text().strip())
     elif p['profile'] != 'desktop':
         names = p['assets']
     elif not stable:

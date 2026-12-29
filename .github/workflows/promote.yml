@@ -1,0 +1,102 @@
+name: Verify a main candidate
+on:
+  workflow_call:
+    inputs:
+      candidate: {type: string, default: ""}
+  push:
+    branches: [dev]
+permissions: {}
+jobs:
+  source:
+    if: >-
+      github.actor == github.repository_owner &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+        github.event.head_commit.message == 'Merge main candidate into dev') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-26.04
+    permissions: {contents: read, actions: read, pull-requests: read}
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          repository: yrmuq/.github
+          path: shared-ci
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /security/
+            !**/*.[eE][nN][vV]*
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - name: Confirm the exact tree and both tips
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          main=$(git rev-parse origin/main)
+          dev=$(git rev-parse origin/dev)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$dev" = "$GITHUB_SHA"
+            commit=$(git rev-parse HEAD^2)
+            test "$(git show -s --format=%P "$commit")" = "$main"
+            if [[ "$GITHUB_REPOSITORY" != yrmuq/.github ]]; then
+              # First publication needs dispatchable checks before the application can land.
+              test "$(git ls-tree --name-only "$main" -- .github)" = ""
+              for file in .github/workflows/{promote,sync-dev,trivy}.yml; do
+                git diff --exit-code "$commit" "$dev" -- "$file"
+                git cat-file -e "$commit:$file"
+              done
+              expected=$(git rev-parse "$commit:.github/workflows")
+              test "$(git ls-tree --name-only "$commit:.github")" = workflows
+              test "$(git ls-tree --name-only "$expected")" = "$(printf '%s\n' promote.yml sync-dev.yml trivy.yml)"
+              git diff --quiet "$main" "$commit" -- . ':(exclude).github' ':(exclude,icase,glob)**/*.env*'
+            fi
+          else
+            [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+            commit=$(git rev-parse HEAD)
+            test "$commit" = "$CANDIDATE"
+            test "$(git show -s --format=%P)" = "$main $dev"
+            test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'origin/dev^{tree}')"
+            test "$(git log -1 --format=%s)" = "Merge branch 'dev'"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls" --jq length)" = 0
+            CARGO=$(yq -r '.ecosystem == "cargo"' .github/project.yml) node shared-ci/security/premerge.mjs "$commit"
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+  validate:
+    needs: source
+    permissions: {contents: read}
+    uses: ./.github/workflows/validate.yml
+    with:
+      candidate: ${{ needs.source.outputs.commit }}
+  report:
+    needs: [source, validate]
+    runs-on: ubuntu-26.04
+    permissions: {statuses: write}
+    steps:
+      - name: Record the result for the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" -f context=check -f state=success \
+            -f description='Verified main candidate and its source' -f target_url="$url" |
+            jq -e --arg url "$url" '.state == "success" and .target_url == $url and .creator.login == "github-actions[bot]"'
