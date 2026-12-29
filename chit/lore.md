@@ -12,6 +12,7 @@
 
 - Preserve each Ubuntu refresh decision in the reservation so a retry uses the original package plan even after a mirror changes.
 - Inherit the published package cache key on later builds to avoid selecting a layer from before the refresh.
+- Allow an empty final Docker stage only when it first imports a complete named Ubuntu stage. Keep the original pin and package refresh checks on the source stages.
 
 ## Compatibility Workarounds
 

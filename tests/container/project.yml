@@ -14,6 +14,7 @@ commands:
   test: |
     created=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.created" }}' "$IMAGE")
     test "$(date -u -d "$created" +%FT%TZ)" = "$created"
+    test "$(docker image inspect --format '{{ len .RootFS.Layers }}' "$IMAGE")" = 1
     test "$(docker run --network=none --rm "$IMAGE")" = ready
 docker:
   companion: {directory: tests, name: demo, format: bin}

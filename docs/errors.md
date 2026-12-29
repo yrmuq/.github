@@ -90,7 +90,8 @@
 | `CI-PROFILE-029` | The companion name, directory, format or build command is invalid. |
 | `CI-PROFILE-030` | The client APK signing certificate fingerprint is missing or invalid. |
 | `CI-PROFILE-031` | The container variant name contains unsupported characters. |
-| `CI-PROFILE-032` | A Docker stage does not pin Ubuntu 26.04 by digest. |
+| `CI-PROFILE-032` | A Docker base stage does not pin Ubuntu 26.04 by digest or an empty stage appears before the final stage. |
+| `CI-PROFILE-048` | The final scratch stage must start by copying the full root filesystem of a named Ubuntu stage. |
 | `CI-PROFILE-033` | The requested refresh stage does not exist in the Dockerfile. |
 | `CI-PROFILE-034` | The project lacks image variants or a startup test. |
 | `CI-PROFILE-035` | A declared distribution format lacks a build command. |

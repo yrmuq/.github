@@ -104,6 +104,24 @@ class Policy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project.validate(p)
 
+    def test_compact_ubuntu_image(self):
+        project.validate(project.yaml('tests/container/project.yml'))
+        base = 'FROM ubuntu:26.04@sha256:' + '1' * 64 + ' AS packages'
+        root = 'COPY --from=packages / /'
+        final = 'FROM scratch AS final'
+        stages = project.ubuntu_stages('\n'.join([base, final, '', '# runtime', root, 'CMD ["/bin/sh"]']))
+        self.assertEqual(stages, [base.removeprefix('FROM ')])
+        for dockerfile in [
+                [final, root], [base, final], [base, final, 'RUN true', root],
+                [base, final, 'COPY --from=external / /'],
+                [base, final, 'COPY --from=packages /usr/ /'],
+                [base, final, 'COPY --from=packages / /rootfs'],
+                [base, final, root, base], [base, final, root, 'FROM scratch', root],
+                ['FROM ubuntu:latest AS packages', final, root],
+                ['FROM alpine', base, final, root]]:
+            with self.subTest(dockerfile=dockerfile), self.assertRaisesRegex(ValueError, 'CI-PROFILE-0(32|48)'):
+                project.ubuntu_stages('\n'.join(dockerfile))
+
     def test_withdrawal_requires_matching_evidence(self):
         import recovery
         with patch.dict(os.environ,FIRST='wrong',SECOND='different'):

@@ -46,6 +46,22 @@ def local(path):
     return p
 
 
+def ubuntu_stages(dockerfile):
+    headers = list(re.finditer(r'(?im)^[ \t]*FROM[ \t]+(.+)$', dockerfile))
+    stages = [header[1].rstrip() for header in headers]
+    if stages and re.fullmatch(r'scratch(?: AS [\w-]+)?', stages[-1], re.I):
+        # A final empty stage must first import an entire, locally built Ubuntu filesystem.
+        stages.pop()
+        lines = dockerfile[headers[-1].end():].splitlines()
+        first = next((s.strip() for s in lines if s.strip() and not s.lstrip().startswith('#')), '')
+        copy = re.fullmatch(r'COPY\s+--from=([a-z][\w-]*)\s+/\s+/', first, re.I)
+        require(copy and any(s.lower().endswith(' as ' + copy[1].lower()) for s in stages),
+                'CI-PROFILE-048: Copy the complete filesystem of a named Ubuntu stage first')
+    require(stages and all(re.fullmatch(r'(?:--platform=\S+ )?ubuntu:26\.04@sha256:[0-9a-f]{64}(?: [aA][sS] [\w-]+)?', s)
+                           for s in stages), 'CI-PROFILE-032: Pin every Docker base stage')
+    return stages
+
+
 def changed(before, after):
     return bool(git('diff', '--name-only', '--no-renames', before, after, '--', *PROGRAM_PATHS))
 
@@ -156,8 +172,7 @@ def validate(p):
                 require(re.fullmatch('[a-f0-9]{64}', c['certificate']), 'CI-PROFILE-030: Missing signing certificate')
         for variant, path in d['variants'].items():
             require(re.fullmatch('[a-z0-9-]+', variant), 'CI-PROFILE-031: Invalid variant')
-            stages = re.findall(r'(?im)^\s*FROM\s+([^\n]+)',local(path).read_text())
-            require(stages and all(re.fullmatch(r'(?:--platform=\S+ )?ubuntu:26\.04@sha256:[0-9a-f]{64}(?: [aA][sS] [\w-]+)?', s) for s in stages), 'CI-PROFILE-032: Pin every Docker stage')
+            stages = ubuntu_stages(local(path).read_text())
             if 'refresh_input' in d:
                 key = d['refresh_input']
                 require('refresh_stage' not in d and isinstance(key,str) and key in p['inputs']
