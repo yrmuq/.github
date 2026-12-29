@@ -46,6 +46,16 @@ class Policy(unittest.TestCase):
                 self.assertRegex(setup['with']['node-version'], r'^26[.]\d+[.]\d+$')
                 self.assertFalse(setup['with']['package-manager-cache'])
 
+    def test_oci_gate_retains_each_digests_evidence(self):
+        scan = project.yaml('.github/workflows/oci.yml')['jobs']['scan']
+        publish, = [s for s in scan['steps'] if s.get('uses', '').startswith('actions/upload-artifact@')]
+        self.assertIn("inputs.mode == 'report'", publish['if'])
+        self.assertIn("inputs.mode == 'stable'", publish['if'])
+        self.assertEqual(publish['with']['path'], 'report/')
+        for axis in ['variant', 'arch']:
+            self.assertIn('matrix.' + axis, publish['with']['name'])
+        self.assertTrue(any('cp metadata.json report/metadata.json' in s.get('run', '') for s in scan['steps']))
+
     def test_oci_build_cancellation(self):
         workflow = project.yaml('.github/workflows/oci.yml')
         self.assertNotIn('concurrency', workflow)
