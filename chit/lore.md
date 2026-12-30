@@ -28,3 +28,5 @@
 
 - A vendor-versioned Flatpak can have multiple wrapper builds at one tag. Match the package and wrapper fingerprints before skipping a scheduled build. Keep the existing download names and signed update origin.
 - Use the Cargo desktop layout only when `desktop.package_layout: cargo` is explicit. Other Rust applications keep their existing package and test commands.
+
+- Vendor withdrawals need an independent hold ref because publishing another build under a fallback tag replaces its notes. Never remove an existing release before verifying the new live installation and checking the approved release ID.

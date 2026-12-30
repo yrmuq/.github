@@ -27,10 +27,10 @@
 - `docs/errors.md` — permanent error codes for shared workflows and distribution checks.
 - `ci/docker_dev.py` — verifies standalone development images and maintains their numbered GitHub draft.
 - `desktop/coexist.sh` checks opt-in desktop identities, launchers and stable state through installation, replacement and removal of the test package.
-- `ci/wrapper.py`, `desktop/wrapper.sh` and `flatpak-wrapper.yml` handle vendor-versioned Flatpaks with a single stable channel, including verified rollback. `desktop/wrapper-index.py` renders the update directory.
 - `desktop/settings.sh` locates, seeds and checks application settings for desktop profiles that declare channel-specific values.
 - `desktop/gui.sh` checks native launch stability and uses `desktop/close-x11.py` or the Wayland compositor to request a normal application exit.
 - `desktop/tagged-flatpak.sh` verifies the immutable release bundle against its recorded commit before separately checking the current channel.
+- `ci/wrapper.py`, `desktop/wrapper.sh` and `flatpak-wrapper.yml` handle vendor-versioned Flatpaks with a single stable channel, including signing key rotation, deployment identity checks and resumable withdrawal. `desktop/wrapper-index.py` renders the update directory.
 - `desktop/cargo/` holds AppImage and Flatpak packaging, Gear Lever, upgrade and side-by-side installation checks for the Cargo desktop layout.
 - `.github/workflows/promote.yml` verifies the exact main candidate and records a status only after its read-only checks pass.
 - `ci/ubuntu_stages.py` records verified multi-stage package versions in OCI labels and checks planned updates against the rebuilt stages.

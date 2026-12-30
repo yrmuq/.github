@@ -159,7 +159,9 @@ def validate(p):
                 and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', value)
                         for value in (d['remote'], d['manifest'], d['libraries']))
                 and re.fullmatch(r'https://[a-zA-Z0-9.-]+[.]github[.]io/[a-zA-Z0-9_-]+/', d['url'])
-                and hashlib.sha256(local(d['key']).read_bytes()).hexdigest() == d['key_sha256'],
+                and re.fullmatch('[a-f0-9]{64}', d['key_sha256'])
+                and ('key' not in d or hashlib.sha256(local(d['key']).read_bytes()).hexdigest() == d['key_sha256'])
+                and ('history_key' not in d or re.fullmatch('[a-f0-9]{40}:[a-f0-9]{64}:[a-f0-9]{64}', d['history_key'])),
                 'CI-WRAP-002: Invalid manifest, platform, update URL or key')
         return
     require('x86_64' in p['architectures'] and p['formats'] and p['versions'], 'CI-PROFILE-014: Missing distribution')

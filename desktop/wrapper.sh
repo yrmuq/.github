@@ -11,10 +11,12 @@ case "$1" in
     python3 -m tarfile --filter data -e candidate.tar
     ostree --repo=unsigned fsck
     ostree --repo=unsigned rev-parse app/$APP/x86_64/master
-    gh api "repos/$GITHUB_REPOSITORY/contents/$KEY_PATH?ref=$GITHUB_SHA" \
-      --jq .content | base64 --decode >"$RUNNER_TEMP/repo.gpg"
-    echo "$KEY_SHA  $RUNNER_TEMP/repo.gpg" | sha256sum -c -
-
+    if [[ -n "${HISTORY_KEY:-}" ]]; then
+      IFS=: read -r source digest checkpoint <<< "$HISTORY_KEY"
+      gh api "repos/$GITHUB_REPOSITORY/contents/packaging/update-key.gpg?ref=$source" \
+        --jq .content | base64 --decode >"$RUNNER_TEMP/previous.gpg"
+      echo "$digest  $RUNNER_TEMP/previous.gpg" | sha256sum -c -
+    fi
     ;;
   history)
     rm -rf bundle_repo
@@ -22,9 +24,19 @@ case "$1" in
     STATUS=$(curl --silent --show-error --location --max-time 60 --output /dev/null \
       --write-out '%{http_code}' "${URL}summary")
     if [[ "$STATUS" == 200 ]]; then
+      cp "$RUNNER_TEMP/repo.gpg" "$RUNNER_TEMP/history.gpg"
+      if [[ -n "${HISTORY_KEY:-}" ]]; then
+        cat "$RUNNER_TEMP/previous.gpg" >>"$RUNNER_TEMP/history.gpg"
+      fi
       ostree --repo=bundle_repo remote add --set=gpg-verify-summary=true \
-        --gpg-import="$RUNNER_TEMP/repo.gpg" pages "$URL"
-      ostree --repo=bundle_repo pull --mirror --depth=5 pages app/$APP/x86_64/master
+        --gpg-import="$RUNNER_TEMP/history.gpg" pages "$URL"
+      ostree --repo=bundle_repo pull --mirror --depth=5 pages "$REF"
+      if [[ -n "${HISTORY_KEY:-}" && "$(ostree --repo=bundle_repo rev-parse "$REF")" != "${HISTORY_KEY##*:}" ]]; then
+        ostree --repo=bundle_repo remote add --gpg-import="$RUNNER_TEMP/repo.gpg" current "$URL"
+        ostree --repo=bundle_repo show --gpg-verify-remote=current "$REF" | grep -q 'Good signature' ||
+          { echo "CI-WRAP-017: untrusted history tip" >&2; exit 1; }
+        ostree --repo=bundle_repo remote delete current
+      fi
       ostree --repo=bundle_repo remote delete pages
       echo "existing=true" >>"$GITHUB_OUTPUT"
     elif [[ "$STATUS" != 404 || "$HAS_RELEASE" != false ]]; then
@@ -41,7 +53,15 @@ case "$1" in
     unset FLATPAK_GPG_KEY
     KEYID=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1=="fpr" && !found {print $10; found=1}')
     test -n "$KEYID"
-    gpg --batch --export "$KEYID" | cmp - "$RUNNER_TEMP/repo.gpg"
+    gpg --batch --export "$KEYID" >"$RUNNER_TEMP/repo.gpg"
+    echo "$KEY_SHA  $RUNNER_TEMP/repo.gpg" | sha256sum -c -
+    if [[ -n "${FLATPAK_GPG_PASSWORD:-}" ]]; then
+      printf '%s\n' "$FLATPAK_GPG_PASSWORD" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+        --local-user "$KEYID" --output "$GNUPGHOME/check.sig" --detach-sign "$RUNNER_TEMP/repo.gpg"
+      unset FLATPAK_GPG_PASSWORD
+      gpg --batch --verify "$GNUPGHOME/check.sig" "$RUNNER_TEMP/repo.gpg"
+    fi
+    bash "$0" history
     flatpak build-commit-from --timestamp=NOW --src-repo=unsigned --src-ref="$REF" \
       --gpg-homedir="$GNUPGHOME" --gpg-sign="$KEYID" bundle_repo "$REF"
     echo "commit=$(ostree --repo=bundle_repo rev-parse "$REF")" >>"$GITHUB_OUTPUT"
@@ -111,7 +131,7 @@ EOF
     ;;
   install)
     flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    source desktop/platform.env
+    FREEDESKTOP_RUNTIME=$(jq -er .freedesktop desktop/runtime.json)
     flatpak install --user -y flathub "org.freedesktop.Platform//$FREEDESKTOP_RUNTIME"
     CANDIDATE="file://$PWD/public_repo"
     flatpak install --user -y --noninteractive --bundle "$TITLE.flatpak"
@@ -121,7 +141,7 @@ EOF
     KEY="$RUNNER_TEMP/repo.gpg"
 
     if [[ "$EXISTING_REPO" == true ]]; then
-      flatpak remote-add --user --gpg-import="$KEY" "$REMOTE" $URL
+      flatpak remote-add --user --gpg-import="$RUNNER_TEMP/history.gpg" "$REMOTE" "$URL"
       flatpak install --user --noninteractive -y "$REMOTE" "$REF"
       mkdir -p "$HOME/.var/app/$APP/data"
       printf 'preserve me\n' >"$HOME/.var/app/$APP/data/update-test"
@@ -143,14 +163,19 @@ EOF
     sed -n 's/^GPGKey=//p' $APP.flatpakref | base64 -d >repo.gpg
     ostree --repo=verify init --mode=archive-z2
     ostree --repo=verify remote add --set=gpg-verify-summary=true --gpg-import=repo.gpg pages $URL
+    verified=false
     for delay in 5 10 20 40 60 90; do
       if ostree --repo=verify pull --commit-metadata-only pages "$REF" appstream/x86_64 appstream2/x86_64 &&
         [[ "$(ostree --repo=verify rev-parse "pages:$REF")" == "$EXPECTED" ]]; then
+        verified=true
         break
       fi
       sleep "$delay"
     done
-    test "$(ostree --repo=verify rev-parse "pages:$REF")" = "$EXPECTED"
+    if [[ "$verified" != true ]]; then
+      echo "CI-WRAP-016: unable to verify all signed references" >&2
+      exit 1
+    fi
     flatpak install --user --noninteractive -y --from $APP.flatpakref
     test "$(flatpak info --user --show-commit "$REF")" = "$EXPECTED"
     origin=$(flatpak info --user --show-origin "$REF")
