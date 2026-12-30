@@ -268,3 +268,5 @@
 | `CI-ASSETS-010` | The prior development package differs from the original Actions artifact digest. |
 | `CI-RECOVERY-025` | The run history cannot prove that the interrupted reservation stopped before a successful preparation. |
 | `CI-PROFILE-049` | The profile does not specify supported settings files and a display name for resize checks. |
+| `CI-PUBLISH-040` | Android recovery does not match the failed dispatch, original merge or exact caller-only replacement. |
+| `CI-PUBLISH-041` | The Android workflow was called for a non-Android project. |

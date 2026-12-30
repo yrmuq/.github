@@ -1,0 +1,20 @@
+name: Validate Android caller permissions
+on:
+  push:
+    branches: [dev]
+    paths: ['.github/workflows/*release*.yml']
+permissions: {}
+jobs:
+  compile:
+    # GitHub must validate the entire call graph without starting a publication.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    permissions: {contents: write, actions: write, pull-requests: read}
+    uses: ./.github/workflows/android-release.yml
+    with:
+      bump: major
+  fixture:
+    runs-on: ubuntu-26.04
+    needs: compile
+    if: always() && !cancelled()
+    steps:
+      - run: test "${{ needs.compile.result }}" = skipped

@@ -280,8 +280,31 @@ def restore_untagged(r):
     return write_draft(s)
 
 
-def check_premerge(p, first=False):
-    args = ['node', str(ROOT/'security/premerge.mjs'), source]
+def android_recovery(launch, merge, run_id):
+    """Allow only the Android caller switch after a failed first dispatch."""
+    reason = 'CI-PUBLISH-040: Unverified Android release recovery'
+    require(re.fullmatch('[a-f0-9]{40}', merge) and run_id.isdecimal()
+            and git('show','-s','--format=%P', launch) == merge, reason)
+    run = api('actions/runs/' + run_id)
+    require(run['head_sha'] == merge and run['head_branch'] == 'main' and
+            run['event'] == 'workflow_dispatch' and run['conclusion'] == 'startup_failure' and
+            run['path'] == '.github/workflows/release.yml' and not api('pulls'), reason)
+    caller = '.github/workflows/release.yml'
+    old = sp.check_output(['git','show',merge+':'+caller])
+    generic = b'yrmuq/.github/.github/workflows/release.yml@main'
+    android = b'yrmuq/.github/.github/workflows/android-release.yml@main'
+    require(old.count(generic) == 1 and old.replace(generic, android) == sp.check_output(['git','show',launch+':'+caller])
+            and git('ls-tree',launch,'--',caller).startswith('100644 blob '), reason)
+    git('restore','--staged','--source='+merge,'--',caller)
+    try:
+        require(git('write-tree') == git('rev-parse',merge+'^{tree}'), reason)
+    finally:
+        git('restore','--staged','--source='+launch,'--',caller)
+    return merge
+
+
+def check_premerge(p, first=False, merge=None):
+    args = ['node', str(ROOT/'security/premerge.mjs'), merge or source]
     if first:
         args.append('first')
     run(*args, env=dict(os.environ, CARGO=str(p['ecosystem']=='cargo').lower()))
@@ -299,6 +322,9 @@ def prepare(p):
     if event=='schedule':
         mode='weekly'
     require(mode in ('major','minor','patch','weekly') and (event=='schedule')==(mode=='weekly'),'CI-PUBLISH-015: Invalid mode')
+    android_only = os.getenv('ANDROID_ONLY') == 'true'
+    if android_only:
+        require(p['profile'] == 'android', 'CI-PUBLISH-041: Expected Android release profile')
     records=releases()
     pending=[r for r in records if r['draft'] and r['tag_name']!='dev']
     tags=git('tag','--list').splitlines()
@@ -334,16 +360,25 @@ def prepare(p):
                                             git('rev-parse',last+'^{commit}'), mode=='weekly')
             if not changed(last,source) and not any(item['refresh'] for item in ubuntu_plan.values()):
                 return print('::notice::No program changes')
+        merge = source
+        recovery = git('log','-1','--format=%(trailers:key=Android-Recovery,valueonly)',source) if android_only else ''
+        if recovery:
+            require(not last and event == 'workflow_dispatch' and mode == 'major' and
+                    len(recovery.split()) == 2, 'CI-PUBLISH-040: Unverified Android release recovery')
+            merge = android_recovery(source, *recovery.split())
         if mode=='weekly':
             if not last or not settled(tags, published, last):
                 return print('::notice::Missing stable release or unresolved version reservation')
             if not weekly(last,source):
                 return print('::notice::Weekly patch ineligible')
         else:
-            parents=git('show','-s','--format=%P',source).split()
-            if last or len(parents)==2:
-                require(len(parents)==2 and git('rev-parse',source+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'CI-PUBLISH-019: Unexpected merge')
-                check_premerge(p)
+            parents=git('show','-s','--format=%P',merge).split()
+            if last or recovery or len(parents)==2:
+                require(len(parents)==2 and git('rev-parse',merge+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'CI-PUBLISH-019: Unexpected merge')
+                if recovery:
+                    check_premerge(p, merge=merge)
+                else:
+                    check_premerge(p)
             else:
                 require(git('rev-parse','origin/dev')==source,'CI-PUBLISH-020: Unexpected first release')
                 check_premerge(p, first=True)
@@ -355,6 +390,8 @@ def prepare(p):
         state=dict(schema=1,source=source,mode=mode,tag=tag,ref=ref,prior=last,
                    date=datetime.now(timezone.utc).date().isoformat(),
                    revision=git('-C',str(ROOT),'rev-parse','HEAD'),run=os.environ['GITHUB_RUN_ID'])
+        if recovery:
+            state.update(program_source=merge, failed_dispatch=recovery.split()[1])
         if ubuntu_plan:
             state['ubuntu_plan'] = ubuntu_plan
         update(p, tag[1:], state)

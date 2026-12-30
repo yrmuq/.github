@@ -34,3 +34,4 @@
 - `desktop/cargo/` holds AppImage and Flatpak packaging, Gear Lever, upgrade and side-by-side installation checks for the Cargo desktop layout.
 - `.github/workflows/promote.yml` verifies the exact main candidate and records a status only after its read-only checks pass.
 - `ci/ubuntu_stages.py` records verified multi-stage package versions in OCI labels and checks planned updates against the rebuilt stages.
+- `.github/workflows/android-release.yml` publishes verified Android packages without Pages or npm privileges. The reservation checks any first-release caller repair against the original merge and failed dispatch.
