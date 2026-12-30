@@ -19,6 +19,11 @@ FROM = re.compile(r'^[ \t]*FROM[ \t]+.+$', re.M | re.I)
 
 def stages(spec, name):
     """Only opt in when every stage explicitly consumes the same refresh input."""
+    if spec.get('record_packages'):
+        text = local(spec['variants'][name]).read_text()
+        require(len(ubuntu_stages(text)) == 1 and len(FROM.findall(text)) == 1,
+                'CI-APT-027: Expected one Ubuntu stage')
+        return [text[FROM.search(text).start():]]
     if 'refresh_input' not in spec:
         return []
     text = local(spec['variants'][name]).read_text()
@@ -58,7 +63,7 @@ def inventory(meta):
         records = json.loads(''.join(meta[PREFIX + str(i)] for i in range(count)))
     except ValueError as exc:
         raise ValueError('CI-APT-014: Incomplete package inventory') from exc
-    require(isinstance(records, list) and len(records) >= 2 and
+    require(isinstance(records, list) and len(records) >= 1 and
             all(isinstance(r,dict) and r.get('packages') and valid(r['packages'])
                 and isinstance(r.get('key'),str) and KEY.fullmatch(r['key']) for r in records),
             'CI-APT-015: Invalid package inventory')
@@ -103,8 +108,8 @@ def plan(ref, records, count, runtime, check, policy):
     return result
 
 
-def verify_plan(items, weekly, refresh):
-    require(isinstance(items, list) and len(items)>=2 and
+def verify_plan(items, weekly, refresh, single=False):
+    require(isinstance(items, list) and (len(items)==1 if single else len(items)>=2) and
             all(KEY.fullmatch(item['key']) and valid(item['expected']) and
                 (not item['expected'] or weekly and item['key']) for item in items)
             and any(item['expected'] for item in items)==refresh, 'CI-APT-019: Invalid stage plan')

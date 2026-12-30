@@ -57,7 +57,12 @@ def target(image, refs, arch, version, commit, stage_count=0):
     if stage_count:
         require(labels.get('org.opencontainers.image.source') == 'https://github.com/'+repo,
                 'CI-APT-004: Published image metadata changed')
-        return ref, key, stages.inventory(labels)
+        records = stages.inventory(labels)
+        if stage_count == 1 and not records:
+            status = run('docker','run','--rm','--network=none','--entrypoint','/bin/cat',
+                         ref,'/var/lib/dpkg/status',timeout=300)
+            records = [dict(key=key, packages=stages.installed(status,arch))]
+        return ref, key, records
     return ref, key
 
 
@@ -113,8 +118,10 @@ def verified_plan(p, reports, last, commit, weekly):
                     and KEY.fullmatch(item['key']) and (not item['refresh'] or weekly and (item['key'] or 'stages' in item)),
                     'CI-APT-008: Invalid package refresh decision')
             decision = dict(key=item['key'],refresh=item['refresh'])
+            single = p['docker'].get('record_packages', False)
+            require(not single or 'stages' in item, 'CI-APT-019: Missing runtime plan')
             if 'stages' in item:
-                stages.verify_plan(item['stages'], weekly, item['refresh'])
+                stages.verify_plan(item['stages'], weekly, item['refresh'], single)
                 decision['stages'] = item['stages']
             result[variant+'/'+arch] = decision
     require(len(result)==len(expected)>0, 'CI-APT-009: Missing image package report')

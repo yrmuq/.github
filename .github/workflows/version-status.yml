@@ -29,6 +29,10 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - env:
           RID: ${{ inputs.reservation }}
         run: python3 shared-ci/ci/version.py

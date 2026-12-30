@@ -91,12 +91,23 @@ def fetch(record,name,folder):
     return path
 
 
-def container_probe(record,variant):
+def container_probe(record,variant,script=None):
     images=json.loads(fetch(record,'images.json',record['tag']).read_text())
     require(variant in images and variant.startswith('ghcr.io/'+repo.lower()),'CI-RECOVERY-010: Unknown image')
     from registry import manifests
     require(manifests(variant,record['tag'])==sorted(images[variant]),'CI-RECOVERY-011: Changed index')
     image=variant+':'+record['tag']
+    if script:
+        arch = os.environ['PROBE_ARCH']
+        index = json.loads(run('skopeo','inspect','--no-creds','--raw','docker://'+image))
+        matches = [variant+'@'+m['digest'] for m in index['manifests']
+                   if m['platform']['os']=='linux' and m['platform']['architecture']==arch]
+        require(arch in ('amd64','arm64') and len(matches)==1 and matches[0] in images[variant]
+                and re.fullmatch(re.escape(variant)+r'@sha256:[0-9a-f]{64}',matches[0]),
+                'CI-RECOVERY-026: Missing verified native image')
+        run('docker','pull',matches[0])
+        env = {k:os.environ[k] for k in ('PATH','HOME','RUNNER_TEMP') if k in os.environ}
+        return sp.run(['bash',script,matches[0]],env=env,timeout=240).returncode
     run('docker','pull',image)
     result=sp.run(['docker','run','--rm','--network=none','--read-only',image],timeout=45)
     return result.returncode
@@ -120,7 +131,7 @@ def probe(p,record,kind,session=None):
         require(alive and not logs.strip(), 'CI-RECOVERY-012: Inconclusive startup')
         return 0
     if kind=='docker':
-        return container_probe(record,os.environ['IMAGE'])
+        return container_probe(record,os.environ['IMAGE'],p.get('docker',{}).get('probe'))
     name=p['name']+'-x86_64.'+kind
     require(session in ('wayland','x11'),'CI-RECOVERY-024: Unknown display session')
     path=fetch(record,name,record['tag']+'-'+session)
@@ -176,7 +187,10 @@ def confirm(p,tag):
         targets=[({'docker':'docker','android':'apk'}[p['profile']], None)]
     for kind,session in targets:
         code=probe(p,evidence['bad'],kind,session)
-        if code not in (-6,-11,134,139):
+        if kind == 'docker' and p['docker'].get('probe'):
+            require(evidence['prior'] and code == 42, 'CI-RECOVERY-027: No confirmed service failure')
+            evidence['arch'] = os.environ['PROBE_ARCH']
+        elif code not in (-6,-11,134,139):
             continue
         if evidence['prior']:
             require(probe(p,evidence['prior'],kind,session)==0,'CI-RECOVERY-013: No working baseline')
@@ -196,7 +210,11 @@ def verified():
     require(kind in ('AppImage','flatpak','docker','apk','foss-apk'),'CI-RECOVERY-016: Invalid format')
     if kind in ('AppImage','flatpak'):
         require(data.pop('session',None) in ('wayland','x11'),'CI-RECOVERY-024: Unknown display session')
-    require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')
+    if kind=='docker' and 'arch' in data:
+        require(data.pop('arch')==os.environ['PROBE_ARCH'] in ('amd64','arm64') and data['prior']
+                and data.pop('signal')==42, 'CI-RECOVERY-027: No confirmed service failure')
+    else:
+        require(data.pop('signal') in (-6,-11,134,139),'CI-RECOVERY-017: Unconfirmed failure')
     require(data==select(data['bad']['tag']),'CI-RECOVERY-018: Live release changed')
     return data
 

@@ -29,6 +29,10 @@ jobs:
           ref: main
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - run: sh shared-ci/desktop/install.sh skopeo
       - id: inspect
         env:

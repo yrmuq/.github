@@ -40,6 +40,10 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
         run: cp tests/container/project.yml .github/project.yml
       - name: Check the development head before scheduling builds
@@ -76,6 +80,10 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - if: inputs.mode == 'fixture' && github.repository == 'yrmuq/.github'
         run: cp tests/container/project.yml .github/project.yml
       - id: runtime
@@ -134,6 +142,10 @@ jobs:
           ref: ${{ inputs.revision }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: oci-${{ matrix.variant }}-${{ matrix.arch }}
@@ -176,7 +188,7 @@ jobs:
           fi
           node shared-ci/security/report.mjs "$GATE" report "$COMMIT" report/findings.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && (inputs.mode == 'report' || inputs.mode == 'stable')
+        if: always() && (inputs.mode == 'report' || inputs.mode == 'stable' || inputs.mode == 'premerge')
         with:
           name: trivy-${{ matrix.variant }}-${{ matrix.arch }}
           path: report/

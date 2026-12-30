@@ -203,6 +203,13 @@ def validate(p):
         require(p['formats'] == ['docker'], 'CI-PROFILE-026: Docker profile')
         d = p['docker']
         require(re.fullmatch('[A-Za-z0-9.+-]+', d['license']), 'CI-PROFILE-027: OCI license')
+        require(all(type(d.get(k, False)) is bool for k in ('record_packages','channel_title','image_evidence'))
+                and (not d.get('record_packages') or 'refresh_stage' in d),
+                'CI-DOCKER-005: Invalid image verification settings')
+        if 'probe' in d:
+            local(d['probe'])
+            require(d['probe'] in p['inputs'] and d['probe'].endswith('.sh'),
+                    'CI-DOCKER-006: Missing container recovery script')
         if 'node' in d:
             require(re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+',d['node']), 'CI-PROFILE-028: Pin Node.js runtime')
         if 'companion' in d:
