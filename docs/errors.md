@@ -258,3 +258,8 @@
 | `CI-PROFILE-049` | The profile does not specify supported settings files and a display name for resize checks. |
 | `CI-PUBLISH-040` | Android recovery does not match the failed dispatch, original merge or exact caller-only replacement. |
 | `CI-PUBLISH-041` | The Android workflow was called for a non-Android project. |
+| `CI-WRAP-013` | A durable withdrawal reference is malformed. |
+| `CI-WRAP-014` | The resolved vendor version is older than the current release. |
+| `CI-WRAP-015` | Replacement requires the exact manually approved latest release ID. |
+| `CI-WRAP-016` | The deployed app and both signed catalogs could not be verified together. |
+| `CI-WRAP-017` | The previous signing key is valid only for the pinned history checkpoint. |
