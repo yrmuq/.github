@@ -289,13 +289,13 @@ def plan(p):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'CI-PROFILE-036: Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'CI-PROFILE-037: Release schedule')
-        if profile in ('docker', 'desktop'):
+        if profile in ('docker', 'desktop', 'library'):
             require(dev['branches'] == ['dev'], 'CI-PROFILE-038: Wrong development branch')
             scan = yaml('.github/workflows/trivy.yml')
             require(scan['on']['schedule'] == [{'cron':'0 9 * * 5'}], 'CI-PROFILE-039: Scan schedule')
             if profile == 'docker':
                 check_image_reports(p, scan['jobs'])
-            else:
+            elif profile == 'desktop':
                 caller = Path('.github/workflows/verify-packages.yml')
                 if caller.is_file():
                     jobs = yaml(local(caller))['jobs']
@@ -304,6 +304,13 @@ def plan(p):
                     require(len(checks) == 1 and checks[0].get('app') == p['name']
                             and checks[0].get('app_id') == p['id'],
                             'CI-PROFILE-046: Package verification identity mismatch')
+            elif p.get('version_status'):
+                calls = yaml('.github/workflows/check.yml')['jobs']
+                require(calls['trivy']['uses']=='yrmuq/.github/.github/workflows/trivy.yml@main'
+                        and calls['trivy'].get('with',{}).get('gate')=='release'
+                        and yaml('.github/workflows/release.yml')['jobs']['release']['uses']==
+                        'yrmuq/.github/.github/workflows/npm-release.yml@main',
+                        'CI-NPM-009: Expected protected npm release and pull request gates')
     targets = p['formats']
     if os.getenv('MODE') == 'check' and profile == 'desktop' and os.getenv('GITHUB_EVENT_NAME') == 'pull_request':
         base = os.environ['PR_BASE']

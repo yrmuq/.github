@@ -102,7 +102,7 @@
 | `CI-PROFILE-035` | A declared distribution format lacks a build command. |
 | `CI-PROFILE-036` | Development path exclusions differ from the shared program filters. |
 | `CI-PROFILE-037` | The release schedule differs from Friday at 17:00 UTC. |
-| `CI-PROFILE-038` | Container and desktop development builds must target dev. |
+| `CI-PROFILE-038` | Container, library and desktop development builds must target dev. |
 | `CI-PROFILE-039` | The security schedule differs from Friday at 09:00 UTC. |
 | `CI-PROFILE-040` | The version status option must be a boolean. |
 | `CI-PROFILE-041` | The version verification caller does not match the shared status workflow. |
@@ -281,3 +281,11 @@
 | `CI-WRAP-015` | Replacement requires the exact manually approved latest release ID. |
 | `CI-WRAP-016` | The deployed app and both signed catalogs could not be verified together. |
 | `CI-WRAP-017` | The previous signing key is valid only for the pinned history checkpoint. |
+| `CI-NODE-001` | Invalid npm package identity or node manifest. |
+| `CI-NODE-002` | Missing or invalid packaged file. |
+| `CI-NODE-003` | Package includes a forbidden file or bundled n8n-workflow. |
+| `CI-NODE-004` | Dependency resolved outside its installed package. |
+| `CI-NODE-005` | The package did not load the host n8n-workflow. |
+| `CI-NODE-006` | An expected package export or icon is missing. |
+| `CI-NPM-009` | Library workflows are missing the protected npm publisher or blocking pull request scan. |
+| `CI-NPM-010` | Promotion requires an npm library with protected version verification enabled. |

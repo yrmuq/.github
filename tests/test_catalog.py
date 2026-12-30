@@ -10,7 +10,7 @@ class ErrorCatalog(unittest.TestCase):
         entries = re.findall(r'^\| `(' + pattern + r')` \| .+ \|$', catalog, re.M)
         self.assertEqual(len(entries), len(set(entries)))
         active = set()
-        for folder in ('ci', 'desktop', 'desktop/cargo', 'security', 'tests/container', '.github/workflows'):
+        for folder in ('ci', 'ci/n8n', 'desktop', 'desktop/cargo', 'security', 'tests/container', '.github/workflows'):
             for path in Path(folder).iterdir():
                 if '.env' not in path.name.lower() and not path.is_symlink() and path.suffix in ('.py', '.sh', '.mjs', '.yml', '.gradle'):
                     active.update(re.findall(pattern, path.read_text()))

@@ -497,9 +497,10 @@ def complete(p, live):
             run('gh','workflow','run','verify-packages.yml','--ref','main','-f','tag='+tag)
 
 
-def publish(p):
+def publish(p, advance_only=False):
     prior=api('releases/'+os.environ['RID'])
     if not prior['draft']:
+        require(not advance_only, 'CI-RELEASE-005: Retry only the unfinished publication step')
         return complete(p,prior)
     s=record()
     r=api(f"releases/{s['id']}")
@@ -519,6 +520,8 @@ def publish(p):
         sp.run(['git','-c','http.https://github.com/.extraheader=','-c','credential.helper=!gh auth git-credential',
                 'push','origin',s['commit']+':refs/heads/main'],env=dict(os.environ,GH_TOKEN=token),check=True)
     require(api('git/ref/heads/main')['object']['sha']==s['commit'],'CI-PUBLISH-032: Version commit mismatch')
+    if advance_only:
+        return
     notes='### Changed\n\n- Updated dependencies and security fixes.' if s['mode']=='weekly' else '### Changed\n\n- Updated the stable distribution.'
     api(f"releases/{s['id']}",'PATCH',dict(tag_name=tag,target_commitish=s['commit'],
         draft=False,prerelease=False,make_latest='true',body=notes))
@@ -540,5 +543,9 @@ if __name__=='__main__':
     elif action=='deployed':
         if api('releases/'+os.environ['RID'])['draft']:
             save(record(),deployed=True)
+    elif action=='advance-npm':
+        require(p['profile']=='library' and p['ecosystem']=='npm' and p.get('version_status'),
+                'CI-NPM-010: Expected a library with protected version promotion')
+        publish(p, advance_only=True)
     elif action=='publish':
         publish(p)
