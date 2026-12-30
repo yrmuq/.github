@@ -1,0 +1,297 @@
+name: Release npm library
+on:
+  workflow_call:
+    inputs:
+      bump: {type: string, required: true}
+      fixes_only: {type: boolean, default: false}
+      npm_recovery_run: {type: string, default: ''}
+    secrets:
+      RELEASE_PUSH_TOKEN: {required: true}
+permissions:
+  contents: read
+concurrency:
+  group: stable-release
+  queue: max
+jobs:
+  prepare:
+    if: inputs.npm_recovery_run == ''
+    uses: ./.github/workflows/reserve.yml
+    permissions: {contents: write, actions: read, pull-requests: read}
+    with:
+      bump: ${{ inputs.bump }}
+      fixes_only: ${{ inputs.fixes_only }}
+  packages:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile == 'library' && needs.prepare.outputs.ecosystem == 'npm'
+    uses: ./.github/workflows/packages.yml
+    with:
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      targets: ${{ needs.prepare.outputs.targets }}
+      architectures: ${{ needs.prepare.outputs.architectures }}
+      mode: stable
+  files:
+    needs: [prepare, packages]
+    permissions: {contents: write}
+    runs-on: ubuntu-26.04
+    env:
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+          digest-mismatch: error
+      - run: python3 shared-ci/ci/release.py stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: transaction
+          retention-days: 90
+          path: ${{ runner.temp }}/transaction.json
+          if-no-files-found: error
+          overwrite: true
+  advance:
+    needs: [prepare, files]
+    permissions: {contents: write, actions: write}
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: distribution-uploads
+      queue: max
+    env:
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-report
+          path: ${{ runner.temp }}/trivy-report
+          digest-mismatch: error
+      - name: Require fresh evidence for this exact version
+        env:
+          CARGO: 'false'
+          MODE: ${{ needs.prepare.outputs.mode }}
+          SOURCE: ${{ needs.prepare.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          node shared-ci/security/report.mjs "$MODE" "$RUNNER_TEMP/trivy-report" "$SOURCE"
+      - run: python3 shared-ci/ci/release.py advance-npm
+        env:
+          PUSH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}
+  recover_npm:
+    if: inputs.npm_recovery_run != '' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-26.04
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+      commit: ${{ steps.verify.outputs.commit }}
+      revision: ${{ steps.verify.outputs.revision }}
+      artifact: ${{ steps.verify.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: main
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: transaction
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.npm_recovery_run }}
+          path: ${{ runner.temp }}/original
+          digest-mismatch: error
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL_RUN: ${{ inputs.npm_recovery_run }}
+        run: python3 shared-ci/ci/npm_recovery.py
+  rescan:
+    needs: recover_npm
+    uses: ./.github/workflows/trivy.yml
+    with:
+      source_sha: ${{ needs.recover_npm.outputs.commit }}
+      revision: ${{ needs.recover_npm.outputs.revision }}
+      gate: release
+  npm:
+    needs: [prepare, advance, recover_npm, rescan]
+    if: >-
+      always() && !cancelled() &&
+      ((needs.recover_npm.result == 'success' && needs.rescan.result == 'success') ||
+       (needs.prepare.result == 'success' && needs.advance.result == 'success' &&
+        needs.prepare.outputs.profile == 'library' && needs.prepare.outputs.ecosystem == 'npm'))
+    permissions: {contents: read, actions: read, id-token: write}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.recover_npm.outputs.commit || needs.prepare.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.recover_npm.outputs.revision || needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.recover_npm.result == 'success'
+        with:
+          artifact-ids: ${{ needs.recover_npm.outputs.artifact }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.npm_recovery_run }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/npm-package
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.recover_npm.result != 'success'
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-report
+          path: ${{ runner.temp }}/trivy-report
+          digest-mismatch: error
+      - name: Require fresh evidence for this exact version
+        env:
+          CARGO: 'false'
+          MODE: ${{ needs.prepare.outputs.mode || 'release' }}
+          SOURCE: ${{ needs.recover_npm.outputs.commit || needs.prepare.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          node shared-ci/security/report.mjs "$MODE" "$RUNNER_TEMP/trivy-report" "$SOURCE"
+      - name: Check that the release still matches main
+        env:
+          GITHUB_SHA_EXPECTED: ${{ needs.recover_npm.result == 'success' && github.sha || needs.prepare.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA_EXPECTED"
+      - name: Publish and verify the npm package
+        env:
+          TAG: ${{ needs.recover_npm.outputs.tag || needs.prepare.outputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          export VERSION
+          bash shared-ci/ci/npm-publish.sh
+  publish:
+    needs: [prepare, advance, npm]
+    if: always() && !cancelled() && needs.advance.result == 'success' && needs.npm.result == 'success'
+    permissions: {contents: write, actions: read}
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: distribution-uploads
+      queue: max
+    env:
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-report
+          path: ${{ runner.temp }}/trivy-report
+          digest-mismatch: error
+      - name: Require fresh evidence for this exact version
+        env:
+          CARGO: 'false'
+          MODE: ${{ needs.prepare.outputs.mode }}
+          SOURCE: ${{ needs.prepare.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          node shared-ci/security/report.mjs "$MODE" "$RUNNER_TEMP/trivy-report" "$SOURCE"
+      - run: python3 shared-ci/ci/release.py publish

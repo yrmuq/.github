@@ -6,23 +6,46 @@ import re
 import subprocess as sp
 import sys
 from assets import api, digest, digests, releases, repo
-from project import git, output, read, require, run
-from release import VERSION, draft_state, npm_versions
+from project import changed, git, output, read, require, run
+from release import VERSION, draft_state, npm_versions, reservation_at
 
 
 def cancel(rid, commit):
-    r=api(f'releases/{rid}')
-    s=draft_state(r)
-    require(r['draft'] and s and s['id']==rid and s['commit']==commit==r['target_commitish']
-            and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'CI-RECOVERY-001: Not the requested draft')
+    require(re.fullmatch('[a-f0-9]{40}',commit), 'CI-RECOVERY-002: Invalid commit')
+    if rid == 0:
+        s = reservation_at(commit)
+        require(s and not any(item['tag_name']==s['tag'] or item.get('target_commitish')==commit
+                              for item in releases()), 'CI-RECOVERY-001: Expected a tag without a draft')
+        r = None
+    else:
+        r=api(f'releases/{rid}')
+        s=draft_state(r)
+        require(r['draft'] and s and s['commit']==commit==r['target_commitish']
+                and r['tag_name']==s['tag'] and VERSION.fullmatch(s['tag']), 'CI-RECOVERY-001: Not the requested draft')
+        if 'id' not in s:
+            require(reservation_at(commit) == s and not r['assets'] and r['author']['login']=='github-actions[bot]',
+                    'CI-RECOVERY-002: Unverified incomplete draft')
+        else:
+            require(s['id']==rid,'CI-RECOVERY-001: Draft ID changed')
     ref=f"reserved/{s['mode']}/{s['source']}/{s['tag']}"
     require(s['ref']==ref and git('rev-parse',ref+'^{commit}')==commit,'CI-RECOVERY-002: Reservation mismatch')
-    require(not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying')
-            and api('git/ref/heads/main')['object']['sha']==s['source'],'CI-RECOVERY-003: Reconcile deployment first')
+    main = api('git/ref/heads/main')['object']['sha']
+    incomplete = 'id' not in s
+    unchanged = main == s['source'] or (incomplete and git('merge-base', commit, main) == s['source']
+                                        and not changed(s['source'], main))
+    require(unchanged and not git('tag','-l',s['tag']) and not s.get('deployed') and not s.get('deploying'),
+            'CI-RECOVERY-003: Reconcile deployment first')
     original=api(f"actions/runs/{int(s['run'])}")
     require(original['status']=='completed' and original['head_sha']==s['source'] and
             original['head_branch']=='main' and original['path']=='.github/workflows/release.yml',
             'CI-RELEASE-001: Run still active or changed')
+    if incomplete:
+        # Only a run that stopped before preparation finished can leave a pristine tag.
+        jobs = api(f"actions/runs/{int(s['run'])}/jobs?filter=all&per_page=100")
+        preparations = [j for j in jobs['jobs'] if j['name'].split(' / ')[-1] == 'prepare']
+        require(len(jobs['jobs']) == jobs['total_count'] and preparations and
+                all(job['conclusion'] in ('failure','cancelled','timed_out') for job in preparations),
+                'CI-RECOVERY-025: Confirm the original run stopped before publication')
     p=read()
     require(s['tag'] not in npm_versions(p), 'CI-RELEASE-002: Version already published on npm')
     if p['profile']=='docker':
@@ -31,10 +54,14 @@ def cancel(rid, commit):
             image='ghcr.io/'+repo.lower()+('' if variant=='default' else '-'+variant)
             for tag in (s['tag'],commit):
                 require_absent(image,tag)
-    require(digests(r)==s.get('assets',{}),'CI-RECOVERY-004: Check partial uploads')
-    require(api(f'releases/{rid}')==r and not git('ls-remote','--tags','origin','refs/tags/'+s['tag'])
+    require(not r or digests(r)==s.get('assets',{}),'CI-RECOVERY-004: Check partial uploads')
+    unchanged = api(f'releases/{rid}')==r if r else not any(
+        item['tag_name']==s['tag'] or item.get('target_commitish')==commit for item in releases())
+    require(unchanged and api('git/ref/heads/main')['object']['sha'] == main
+            and not git('ls-remote','--tags','origin','refs/tags/'+s['tag'])
             and api('git/ref/tags/'+ref)['object']['sha']==commit, 'CI-RELEASE-003: Reservation changed during cancellation')
-    api(f'releases/{rid}','DELETE')
+    if r:
+        api(f'releases/{rid}','DELETE')
     api('git/refs/tags/'+ref,'DELETE')
 
 

@@ -32,3 +32,5 @@
 - `.github/workflows/promote.yml` verifies the exact main candidate and records a status only after its read-only checks pass.
 - `ci/ubuntu_stages.py` records verified single-stage and multi-stage package versions in OCI labels and checks planned updates against the rebuilt stages.
 - `.github/workflows/android-release.yml` publishes verified Android packages without Pages or npm privileges. The reservation checks any first-release caller repair against the original merge and failed dispatch.
+- `ci/n8n/` — stages npm and portable n8n packages, checks the host workflow library, local dependencies, icons and documentation.
+- `.github/workflows/npm-release.yml` — library delivery with protected version promotion before npm, fresh evidence checks and a 90-day recovery window.

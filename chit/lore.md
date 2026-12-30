@@ -28,3 +28,5 @@
 - Use the Cargo desktop layout only when `desktop.package_layout: cargo` is explicit. Other Rust applications keep their existing package and test commands.
 
 - Vendor withdrawals need an independent hold ref because publishing another build under a fallback tag replaces its notes. Never remove an existing release before verifying the new live installation and checking the approved release ID.
+
+- Keep the npm publisher tied to the caller’s release workflow. Moving the caller breaks its registry identity. Promote the verified version before npm so rejected updates cannot reach users.

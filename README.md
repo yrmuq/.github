@@ -43,6 +43,12 @@ Call [shared workflows](.github/workflows) at `yrmuq/.github/.github/workflows/<
 
 Retry failed jobs in the original run to keep the reservation. On a confirmed shared regression, pause affected deployments, restore the last verified revision in a new protected commit, validate callers, then retry affected jobs.
 
+### npm libraries
+
+Call [npm release](.github/workflows/npm-release.yml) from the registered `release.yml` with protected version updates enabled. The workflow verifies the reserved commit, advances `main`, publishes npm and then completes the GitHub release. Retry failed jobs in the original run for incomplete transactions. The original npm package and transaction are retained for 90 days, subject to repository retention limits. For a completed GitHub release with a missing npm package, use `npm_recovery_run` with the original successful run ID.
+
+Use [the n8n packer](ci/n8n/package.sh) after a clean build. Declare `dist`, `assets` and any `examples` in the npm file list. Only the host supplies `n8n-workflow`.
+
 ### Protected version updates
 
 Projects opt in with `version_status: true` in `.github/project.yml` and this `.github/workflows/version.yml` caller. Existing projects keep their current verification flow until they opt in.

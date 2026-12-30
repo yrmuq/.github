@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, dev, ci/desktop-cargo]
+    branches: [main, dev]
     paths: ['chit/**', 'ci/**', 'tests/**', 'security/**', 'desktop/**', '.github/**', 'default.json', 'renovate.json']
 permissions:
   contents: read

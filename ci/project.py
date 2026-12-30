@@ -272,11 +272,19 @@ def plan(p):
         dev = yaml('.github/workflows/dev.yml')['on']['push']
         require(set(dev['paths-ignore']) == set(IGNORED), 'CI-PROFILE-036: Wrong development filters')
         require(yaml('.github/workflows/release.yml')['on']['schedule'] == [{'cron':'0 17 * * 5'}], 'CI-PROFILE-037: Release schedule')
-        if profile == 'docker':
+        if profile in ('docker','library'):
             require(dev['branches'] == ['dev'], 'CI-PROFILE-038: Wrong development branch')
             scan = yaml('.github/workflows/trivy.yml')
             require(scan['on']['schedule'] == [{'cron':'0 9 * * 5'}], 'CI-PROFILE-039: Scan schedule')
-            check_image_reports(p, scan['jobs'])
+            if profile == 'docker':
+                check_image_reports(p, scan['jobs'])
+            elif p.get('version_status'):
+                calls = yaml('.github/workflows/check.yml')['jobs']
+                require(calls['trivy']['uses']=='yrmuq/.github/.github/workflows/trivy.yml@main'
+                        and calls['trivy'].get('with',{}).get('gate')=='release'
+                        and yaml('.github/workflows/release.yml')['jobs']['release']['uses']==
+                        'yrmuq/.github/.github/workflows/npm-release.yml@main',
+                        'CI-NPM-009: Expected protected npm release and pull request gates')
     targets = p['formats']
     if os.getenv('MODE') == 'dev':
         if (profile == 'desktop' and os.getenv('GITHUB_REF') == 'refs/heads/dev'
