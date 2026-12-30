@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire, isBuiltin, registerHooks } from 'node:module';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +42,19 @@ if (staging) {
     for (const path of ['package.json', 'README.md', 'LICENSE', ...files]) {
         cpSync(path, join(target, path), { recursive: true });
     }
-    console.log(name);
+    if (version.includes('-dev.')) {
+        manifest.name += '-dev';
+        writeFileSync(join(target, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+        for (const entry of n8n.nodes) {
+            requireFile(resolve(root, entry));
+            const path = join(target, entry.replace(/\.js$/, '.json'));
+            const codex = JSON.parse(readFileSync(path, 'utf8'));
+            assert(codex.node.startsWith(name + '.'), 'CI-NODE-006: Unexpected node ID');
+            codex.node = manifest.name + codex.node.slice(name.length) + 'Dev';
+            writeFileSync(path, JSON.stringify(codex, null, 2) + '\n');
+        }
+    }
+    console.log(manifest.name);
 } else {
     checkTree(root);
     for (const path of ['README.md', 'LICENSE', 'assets/logo.webp', 'assets/screenshot.webp']) {
@@ -81,6 +93,16 @@ if (staging) {
         const icon = (instance.description ?? instance).icon;
         assert(icon?.startsWith('file:'), 'CI-NODE-006: Missing icon');
         requireFile(resolve(dirname(path), icon.slice(5)));
-        if (entry.endsWith('.node.js')) requireFile(path.replace(/\.js$/, '.json'));
+        if (entry.endsWith('.node.js')) {
+            const codex = path.replace(/\.js$/, '.json');
+            requireFile(codex);
+            assert.equal(JSON.parse(readFileSync(codex, 'utf8')).node, name + '.' + instance.description.name,
+                'CI-NODE-006: Mismatched node ID');
+        }
+        if (version.includes('-dev.')) {
+            const identity = instance.description ?? instance;
+            assert(name.endsWith('-dev') && identity.name.endsWith('Dev') && identity.displayName.endsWith(' dev'),
+                'CI-NODE-006: Expected separate development identity');
+        }
     }
 }
