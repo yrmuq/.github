@@ -21,8 +21,12 @@ class N8nPackage(unittest.TestCase):
         for path in ('README.md', 'LICENSE', 'assets/logo.webp', 'assets/screenshot.webp',
                      'dist/Demo.node.json', 'dist/icon.svg'):
             self.write(path, 'fixture')
+        self.write('dist/Demo.node.json', json.dumps({'node': self.manifest['name'] + '.demo'}))
         for suffix in ('node', 'credentials'):
-            self.write(f'dist/Demo.{suffix}.js', 'require("n8n-workflow"); exports.Demo = class {icon = "file:icon.svg"};')
+            self.write(f'dist/Demo.{suffix}.js',
+                       'require("n8n-workflow"); const dev = require("../package.json").name.endsWith("-dev");'
+                       'exports.Demo = class {description = {icon:"file:icon.svg", name:dev?"demoDev":"demo",'
+                       'displayName:dev?"Demo dev":"Demo"}};')
 
     def write(self, name, data):
         file = self.work / name
@@ -37,7 +41,7 @@ class N8nPackage(unittest.TestCase):
     def test_artifacts(self):
         result = self.invoke('bash', SCRIPTS/'package.sh')
         self.assertEqual(result.returncode, 0, result.stderr)
-        for folder, prefix in [('npm-dist', 'package'), ('dist', self.manifest['name'])]:
+        for folder, prefix in [('npm-dist', 'package'), ('dist', self.manifest['name'] + '-dev')]:
             archive, = (self.work/folder).iterdir()
             with tarfile.open(archive) as package:
                 files = package.getnames()

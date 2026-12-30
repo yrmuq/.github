@@ -24,7 +24,7 @@ node "$scripts/check.mjs" verify "$package"
 # Use the tested npm payload as the only source of portable package files.
 mkdir -p "$stage/portable/${name%/*}"
 mv "$package" "$stage/portable/$name"
-archive="${name##*/}.tar.gz"
+archive="$(jq -r .name package.json | cut -d/ -f2).tar.gz"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$stage/$archive" -C "$stage/portable" "${name%/*}"
 tar -xzf "$stage/$archive" -C "$stage/check"
 node "$scripts/check.mjs" verify "$stage/check/$name"
