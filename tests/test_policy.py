@@ -27,9 +27,8 @@ class Policy(unittest.TestCase):
                     if not step.get('uses', '').startswith('actions/checkout@'):
                         continue
                     options = step.get('with', {})
-                    if 'repository' not in options:
-                        self.assertIs(options.get('sparse-checkout-cone-mode'), False, name)
-                        self.assertIn('!**/*.[eE][nN][vV]*', options['sparse-checkout'].splitlines(), name)
+                    self.assertIs(options.get('sparse-checkout-cone-mode'), False, name)
+                    self.assertIn('!**/*.[eE][nN][vV]*', options['sparse-checkout'].splitlines(), name)
 
     def test_workflow_pins(self):
         for f in Path('.github/workflows').glob('*.yml'):
@@ -51,6 +50,7 @@ class Policy(unittest.TestCase):
         publish, = [s for s in scan['steps'] if s.get('uses', '').startswith('actions/upload-artifact@')]
         self.assertIn("inputs.mode == 'report'", publish['if'])
         self.assertIn("inputs.mode == 'stable'", publish['if'])
+        self.assertIn("inputs.mode == 'premerge'", publish['if'])
         self.assertEqual(publish['with']['path'], 'report/')
         for axis in ['variant', 'arch']:
             self.assertIn('matrix.' + axis, publish['with']['name'])

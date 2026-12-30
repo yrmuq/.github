@@ -73,3 +73,16 @@ class Recovery(unittest.TestCase):
         self.assertIn('verify.sh deployed',str(jobs['verify']))
         self.assertIn('verify',jobs['withdraw']['needs'])
         self.assertIn("needs.verify.result == 'success'",jobs['withdraw']['if'])
+
+    def test_native_service_requires_successful_baseline(self):
+        p = dict(profile='docker',docker=dict(probe='probe.sh'))
+        with patch.object(recovery,'select',side_effect=lambda tag:dict(bad='new',prior='old')), \
+                patch.dict(recovery.os.environ,PROBE_ARCH='arm64'), patch.object(recovery,'output') as report:
+            for codes, error in [([1], '027'), ([42,1], '013'), ([0], '027')]:
+                with patch.object(recovery,'probe',side_effect=codes), self.assertRaisesRegex(ValueError,'CI-RECOVERY-'+error):
+                    recovery.confirm(p,'v1.0.1')
+            report.assert_not_called()
+            with patch.object(recovery,'probe',side_effect=[42,0]):
+                recovery.confirm(p,'v1.0.1')
+            evidence=json.loads(report.call_args.kwargs['evidence'])
+            self.assertEqual((evidence['arch'],evidence['signal']), ('arm64',42))

@@ -233,6 +233,9 @@ def check_premerge(p, first=False, merge=None):
     args = ['node', str(ROOT/'security/premerge.mjs'), merge or source]
     if first:
         args.append('first')
+    if p.get('docker', {}).get('image_evidence'):
+        from project import docker_targets
+        args.extend(['--images', json.dumps(docker_targets(p))])
     run(*args, env=dict(os.environ, CARGO=str(p['ecosystem']=='cargo').lower()))
 
 

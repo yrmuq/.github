@@ -236,6 +236,12 @@
 | `CI-APT-023` | The final image inventory differs from the checked stage records. |
 | `CI-APT-024` | The Dockerfile changed before BuildKit could export stage data. |
 | `CI-APT-025` | The proposed runtime update does not advance the installed version. |
+| `CI-RECOVERY-026` | No unique, verified container image exists for the selected recovery architecture. |
+| `CI-RECOVERY-027` | Service withdrawal requires a confirmed startup failure and a prior working image on the same architecture. |
+| `CI-DOCKER-005` | Image verification switches must be boolean and single-stage inventory requires a named refresh stage. |
+| `CI-DOCKER-006` | The recovery script must be a declared shell script input. |
+| `CI-SCAN-018` | The retained image report does not match the pre-merge source, variant, digest format or architecture. |
+| `CI-APT-027` | Single-stage package tracking requires exactly one Ubuntu stage. |
 | `CI-APT-026` | The fixture builder lacks its test tool or the tool leaked into the runtime image. |
 | `CI-PROFILE-042` | Development desktop packages need numbering, a stable title and a separate application ID. |
 | `CI-DESKTOP-008` | The packaged desktop launcher has the wrong channel name. |

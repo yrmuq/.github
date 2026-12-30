@@ -34,6 +34,8 @@ def build():
         scope += '-'+commit
     created=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     labels={'created':created,'version':version,'revision':commit,'source':'https://github.com/'+repo,'licenses':spec['license']}
+    if spec.get('channel_title'):
+        labels['title'] = project['name'] + (' dev' if mode == 'dev' else '')
     args=['docker','buildx','build','--platform','linux/'+arch,'--file',spec['variants'][name],
           '--cache-from','type=gha,scope='+scope,'--cache-to','type=gha,mode=max,scope='+scope,
           '--provenance=false','--output','type=oci,dest=image.tar']

@@ -3,6 +3,7 @@ on:
   workflow_call:
     inputs:
       action: {type: string, required: true}
+      arch: {type: string, default: amd64}
       tag: {type: string}
       image: {type: string, required: true}
       reservation: {type: string}
@@ -32,6 +33,10 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - run: sh shared-ci/desktop/install.sh skopeo
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -40,7 +45,7 @@ jobs:
         run: python3 shared-ci/ci/recovery.py cancel
   first:
     if: inputs.action == 'investigate' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     outputs:
       evidence: ${{ steps.plan.outputs.evidence }}
     steps:
@@ -59,16 +64,21 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - run: sh shared-ci/desktop/install.sh skopeo
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ inputs.image }}
+          PROBE_ARCH: ${{ inputs.arch }}
           TAG: ${{ inputs.tag }}
         run: python3 shared-ci/ci/recovery.py probe
   second:
     if: inputs.action == 'investigate' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     outputs:
       evidence: ${{ steps.plan.outputs.evidence }}
     steps:
@@ -87,11 +97,16 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - run: sh shared-ci/desktop/install.sh skopeo
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ inputs.image }}
+          PROBE_ARCH: ${{ inputs.arch }}
           TAG: ${{ inputs.tag }}
         run: python3 shared-ci/ci/recovery.py probe
   withdraw:
@@ -100,6 +115,7 @@ jobs:
     permissions: {contents: write, packages: write}
     env:
       GH_TOKEN: ${{ github.token }}
+      PROBE_ARCH: ${{ inputs.arch }}
       FIRST: ${{ needs.first.outputs.evidence }}
       SECOND: ${{ needs.second.outputs.evidence }}
     steps:
@@ -118,5 +134,9 @@ jobs:
           ref: ${{ 'main' }}
           path: shared-ci
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
       - run: sh shared-ci/desktop/install.sh skopeo
       - run: python3 shared-ci/ci/recovery.py withdraw

@@ -165,3 +165,17 @@ class StageInventory(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'CI-APT-022'):
                 stages.build(args.copy(),stages.stages(self.spec,'default'),items,'amd64')
             self.assertEqual(len(calls),3)
+
+    def test_single_stage_inventory_and_upgrade(self):
+        self.file.write_text(self.base+'packages\nRUN apt-get upgrade -y\n')
+        spec = dict(variants={'default':'Dockerfile'}, refresh_stage='packages', record_packages=True)
+        self.assertEqual(stages.stages(spec,'default'),[self.file.read_text()])
+        old = self.old[-1:]
+        self.assertEqual(stages.inventory(stages.labels(old)),old)
+        plan = stages.plan(self.ref,old,1,[('bash','5.3')],True,self.fail)
+        self.assertEqual(plan[0]['expected'],{'bash':'5.3'})
+        stages.verify_plan(plan,True,True,single=True)
+        with self.assertRaisesRegex(ValueError,'CI-APT-019'):
+            stages.verify_plan(plan,True,False,single=True)
+        with self.assertRaisesRegex(ValueError,'CI-APT-025'):
+            stages.plan(self.ref,old,1,[('bash','5.2')],True,self.fail)

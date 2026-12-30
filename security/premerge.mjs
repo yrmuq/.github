@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scanFindings } from './report.mjs';
@@ -23,6 +23,22 @@ try {
     run('gh', 'run', 'download', String(scan.id), '--name', 'trivy-report', '--dir', report);
     const cargo = process.env.CARGO !== 'false';
     await scanFindings(report, dev, mergedAt, cargo, !cargo && !hasLockfiles);
+    const images = process.argv.indexOf('--images');
+    if (images !== -1) {
+        for (const { variant, arch } of JSON.parse(process.argv[images + 1])) {
+            const name = `trivy-${variant}-${arch}`;
+            const dir = join(report, name);
+            run('gh', 'run', 'download', String(scan.id), '--name', name, '--dir', dir);
+            const meta = JSON.parse(readFileSync(join(dir, 'metadata.json'), 'utf8'));
+            const raw = JSON.parse(readFileSync(join(dir, 'trivy.json'), 'utf8'));
+            if (meta.variant !== variant || meta.arch !== arch || meta.commit !== dev ||
+                !/^sha256:[a-f0-9]{64}$/.test(meta.digest) ||
+                raw.Metadata?.ImageConfig?.architecture !== arch) {
+                throw new Error('CI-SCAN-018: Unexpected image evidence for ' + name);
+            }
+            await scanFindings(dir, dev, mergedAt, false, false);
+        }
+    }
 } finally {
     rmSync(report, { recursive: true, force: true });
 }

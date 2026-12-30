@@ -5,7 +5,7 @@
 - `ci/assets.py` — verified desktop artifact reuse, draft transfers and conservative cleanup.
 - `desktop/` — Linux package checks, native sessions, pinned Flatpak signing key transitions and fresh installation and upgrade checks during recovery.
 - `default.json` — shared Renovate policy.
-- `security/` — source evidence, vulnerability coverage, release checks and weekly exceptions.
+- `security/` — source and opt-in per-architecture image evidence, vulnerability coverage, release checks and weekly exceptions.
 - `tests/` — Ubuntu cache selection and package-only releases, Docker report coverage, shared Node.js versions, desktop draft naming and reuse, Flatpak history, vendor release identity and withdrawal, release, Renovate and Trivy regression cases.
 - `ci/release.py` — shared development numbering, source eligibility, versions, reservations, staging, publication and recovery.
 - `ci/npm-publish.sh` — idempotent npm Trusted Publisher upload and integrity verification.
@@ -15,7 +15,7 @@
 - `ci/sync.py` — skip builds after idle or version-only sync.
 - `ci/ubuntu.py` and `ubuntu.yml` — published image selection, native package checks and per-target cache refresh decisions.
 - `ci/docker.py` — Buildx OCI archives, startup tests and digest-preserving GHCR uploads. The OCI workflow retains each scanned image digest with its report.
-- `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks before rollback.
+- `ci/recovery.py` — release ownership and registry checks before cancellation, independent crash checks and optional native service probes before rollback.
 - `ci/registry.py` — anonymous pulls, post-publication Latest verification, OCI index checks and recovery without deleting shared healthy manifests.
 - `docs/verified-revision` — verified infrastructure revision for protected rollbacks.
 - `ci/companion.py` and the companion workflow coordinate numbered Docker and client builds, verify retained artifacts and isolate APK signing.
@@ -30,5 +30,5 @@
 - `ci/wrapper.py`, `desktop/wrapper.sh` and `flatpak-wrapper.yml` handle vendor-versioned Flatpaks with a single stable channel, including signing key rotation, deployment identity checks and resumable withdrawal. `desktop/wrapper-index.py` renders the update directory.
 - `desktop/cargo/` holds AppImage and Flatpak packaging, Gear Lever, upgrade and side-by-side installation checks for the Cargo desktop layout.
 - `.github/workflows/promote.yml` verifies the exact main candidate and records a status only after its read-only checks pass.
-- `ci/ubuntu_stages.py` records verified multi-stage package versions in OCI labels and checks planned updates against the rebuilt stages.
+- `ci/ubuntu_stages.py` records verified single-stage and multi-stage package versions in OCI labels and checks planned updates against the rebuilt stages.
 - `.github/workflows/android-release.yml` publishes verified Android packages without Pages or npm privileges. The reservation checks any first-release caller repair against the original merge and failed dispatch.
