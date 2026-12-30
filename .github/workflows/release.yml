@@ -11,8 +11,6 @@ on:
       ANDROID_PASSWORD: {required: false}
       FLATPAK_GPG_KEY: {required: false}
       RELEASE_PUSH_TOKEN: {required: false}
-permissions:
-  contents: read
 concurrency:
   group: stable-release
   queue: max
@@ -25,6 +23,7 @@ jobs:
       bump: ${{ inputs.bump }}
       fixes_only: ${{ inputs.fixes_only }}
   android:
+    permissions: {contents: read}
     needs: prepare
     if: needs.prepare.outputs.profile == 'android' && needs.prepare.outputs.ready == 'true'
     uses: ./.github/workflows/android.yml
@@ -38,6 +37,7 @@ jobs:
       STORE: ${{ secrets.ANDROID_STORE }}
       PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
   packages:
+    permissions: {contents: read}
     needs: prepare
     if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.profile != 'docker' && needs.prepare.outputs.profile != 'android'
     uses: ./.github/workflows/packages.yml
@@ -48,6 +48,7 @@ jobs:
       architectures: ${{ needs.prepare.outputs.architectures }}
       mode: stable
   sign:
+    permissions: {contents: read}
     needs: [prepare, packages]
     if: needs.prepare.outputs.profile == 'desktop'
     runs-on: ubuntu-26.04
@@ -95,6 +96,7 @@ jobs:
         with:
           path: flatpak-repo
   upgrade:
+    permissions: {contents: read}
     needs: [prepare, sign]
     strategy:
       matrix:
@@ -188,16 +190,10 @@ jobs:
       - run: python3 shared-ci/ci/release.py deploying
   pages:
     needs: [prepare, stage]
-    permissions: {contents: read, pages: write, id-token: write}
-    runs-on: ubuntu-26.04
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        id: pages
+    if: needs.prepare.outputs.profile == 'desktop'
+    uses: ./.github/workflows/release-pages.yml
   verify:
+    permissions: {contents: read}
     needs: [prepare, pages]
     runs-on: ubuntu-26.04
     steps:
@@ -320,51 +316,13 @@ jobs:
       (needs.recover_npm.result == 'success' ||
        (needs.prepare.result == 'success' && needs.files.result == 'success' &&
         needs.prepare.outputs.profile == 'library' && needs.prepare.outputs.ecosystem == 'npm'))
-    permissions: {contents: read, actions: read, id-token: write}
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.recover_npm.outputs.commit || needs.prepare.outputs.commit }}
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yrmuq/.github
-          ref: ${{ needs.recover_npm.outputs.revision || needs.prepare.outputs.revision }}
-          path: shared-ci
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !**/*.[eE][nN][vV]*
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26.15.0'
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.recover_npm.result == 'success'
-        with:
-          artifact-ids: ${{ needs.recover_npm.outputs.artifact }}
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.npm_recovery_run }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/npm-package
-          digest-mismatch: error
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.recover_npm.result != 'success'
-        with:
-          name: npm-package
-          path: ${{ runner.temp }}/npm-package
-          digest-mismatch: error
-      - name: Publish and verify the npm package
-        env:
-          TAG: ${{ needs.recover_npm.outputs.tag || needs.prepare.outputs.tag }}
-        run: |
-          VERSION="${TAG#v}"
-          export VERSION
-          bash shared-ci/ci/npm-publish.sh
+    uses: ./.github/workflows/release-npm.yml
+    with:
+      commit: ${{ needs.recover_npm.outputs.commit || needs.prepare.outputs.commit }}
+      revision: ${{ needs.recover_npm.outputs.revision || needs.prepare.outputs.revision }}
+      tag: ${{ needs.recover_npm.outputs.tag || needs.prepare.outputs.tag }}
+      artifact: ${{ needs.recover_npm.outputs.artifact }}
+      npm_recovery_run: ${{ inputs.npm_recovery_run }}
   publish:
     needs: [prepare, verify, files, npm]
     if: >-
