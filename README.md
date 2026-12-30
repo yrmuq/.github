@@ -9,6 +9,7 @@ This repository provides reusable GitHub Actions for project validation, depende
 ## Features
 
 - Shared Renovate policy and Trivy reporting.
+- npm publication after protected version checks, with separate n8n development packages.
 - Independent AppImage and Flatpak builds with native display tests.
 - Single-channel Flatpak wrappers with signed updates and a vendor-provided RPM version.
 - Docker Buildx builds and GHCR publication from scanned OCI archives.
@@ -29,7 +30,7 @@ The `flatpak-wrapper` profile calls `flatpak-wrapper.yml` directly from main. Se
 
 For projects with independent versions, the first release defaults to `v0.1.0`. Select `major` to start at `v1.0.0`.
 
-Ignore commit titles, documentation and CI changes when choosing the version. Scheduled runs check main separately for eligible dependency and security patches.
+Ignore commit titles, documentation and CI changes when choosing the version. Scheduled runs check `main` separately for eligible dependency and security patches.
 
 Use [the infrastructure profile](.github/project.yml) for this repository. [Profile validation](ci/project.py) runs before setup. A container profile supplies Dockerfile paths by variant, the SPDX license identifier and a startup test using `$IMAGE`.
 
@@ -47,7 +48,7 @@ Retry failed jobs in the original run to keep the reservation. On a confirmed sh
 
 Call [npm release](.github/workflows/npm-release.yml) from the registered `release.yml` with protected version updates enabled. The workflow verifies the reserved commit, advances `main`, publishes npm and then completes the GitHub release. Retry failed jobs in the original run for incomplete transactions. The original npm package and transaction are retained for 90 days, subject to repository retention limits. For a completed GitHub release with a missing npm package, use `npm_recovery_run` with the original successful run ID.
 
-Use [the n8n packer](ci/n8n/package.sh) after a clean build. Declare `dist`, `assets` and any `examples` in the npm file list. Only the host supplies `n8n-workflow`.
+Use [the n8n packer](ci/n8n/package.sh) after a clean build. Declare `dist`, `assets` and any `examples` in the npm file list. Only the host supplies `n8n-workflow`. Numbered development archives use a separate package name ending in `-dev`. The node and its custom credential must expose matching development IDs ending in `Dev` and display names ending in ` dev`. Keep shared SSH credentials in a separate test instance.
 
 ### Protected version updates
 

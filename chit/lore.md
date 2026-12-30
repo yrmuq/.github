@@ -33,3 +33,4 @@
 
 - Keep the npm publisher tied to the caller’s release workflow. Moving the caller breaks its registry identity. Promote the verified version before npm so rejected updates cannot reach users.
 - Keep the stable n8n package name unchanged. Stage numbered development archives with separate package, node and credential IDs.
+- The shared mirror covers every supported profile. Track n8n library checks in the caller mirrors. The host renders the node settings and owns language and theme selection.
