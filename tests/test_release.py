@@ -124,6 +124,11 @@ class Release(unittest.TestCase):
         with patch.dict(os.environ,UBUNTU_REPORTS=reports(False)):
             release.prepare(self.project)
         self.assertEqual(len(self.records),1)
+        with patch.object(release,'event','workflow_dispatch'), patch.object(release,'mode','minor'), \
+                patch('ubuntu.verified_plan',return_value={'default/arm64': {'refresh':True}}), \
+                patch.dict(os.environ,UBUNTU_REPORTS=reports(True)):
+            release.prepare(self.project)
+        self.assertEqual(len(self.records),1)
         with patch.dict(os.environ,UBUNTU_REPORTS=reports(True)):
             release.prepare(self.project)
         self.assertEqual(len(self.records),2)

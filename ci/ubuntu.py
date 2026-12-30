@@ -69,6 +69,8 @@ def target(image, refs, arch, version, commit, stage_count=0):
 def plan(p, arch, check):
     spec = p['docker']
     require('refresh_stage' in spec or 'refresh_input' in spec, 'CI-APT-005: Missing package refresh configuration')
+    # A manual build must not reuse older packages than its fresh pre-merge build.
+    check = check or spec.get('record_packages', False)
     rows = [r for r in docker_targets(p) if r['arch']==arch]
     if not rows or not any(not r['draft'] and not r['prerelease'] for r in releases()):
         return {}
@@ -108,6 +110,8 @@ def plan(p, arch, check):
 def verified_plan(p, reports, last, commit, weekly):
     expected = {(r['arch'],r['variant']) for r in docker_targets(p)}
     result = {}
+    single = p['docker'].get('record_packages', False)
+    allow_refresh = weekly or single
     for arch, report in reports.items():
         if not report:
             continue
@@ -115,13 +119,12 @@ def verified_plan(p, reports, last, commit, weekly):
                 'CI-APT-007: Package report belongs to another release')
         for variant, item in report['targets'].items():
             require((arch,variant) in expected and type(item['refresh']) is bool
-                    and KEY.fullmatch(item['key']) and (not item['refresh'] or weekly and (item['key'] or 'stages' in item)),
+                    and KEY.fullmatch(item['key']) and (not item['refresh'] or allow_refresh and (item['key'] or 'stages' in item)),
                     'CI-APT-008: Invalid package refresh decision')
             decision = dict(key=item['key'],refresh=item['refresh'])
-            single = p['docker'].get('record_packages', False)
             require(not single or 'stages' in item, 'CI-APT-019: Missing runtime plan')
             if 'stages' in item:
-                stages.verify_plan(item['stages'], weekly, item['refresh'], single)
+                stages.verify_plan(item['stages'], allow_refresh, item['refresh'], single)
                 decision['stages'] = item['stages']
             result[variant+'/'+arch] = decision
     require(len(result)==len(expected)>0, 'CI-APT-009: Missing image package report')

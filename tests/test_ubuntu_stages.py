@@ -175,6 +175,10 @@ class StageInventory(unittest.TestCase):
         plan = stages.plan(self.ref,old,1,[('bash','5.3')],True,self.fail)
         self.assertEqual(plan[0]['expected'],{'bash':'5.3'})
         stages.verify_plan(plan,True,True,single=True)
+        p = dict(architectures=['x86_64'], docker=spec)
+        report = dict(tag='v1.0.0',commit='sha',targets=dict(default=dict(key='',refresh=True,stages=plan)))
+        manual = ubuntu.verified_plan(p,{'amd64':report},'v1.0.0','sha',False)
+        self.assertEqual(manual['default/amd64']['stages'],plan)
         with self.assertRaisesRegex(ValueError,'CI-APT-019'):
             stages.verify_plan(plan,True,False,single=True)
         with self.assertRaisesRegex(ValueError,'CI-APT-025'):

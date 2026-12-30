@@ -19,7 +19,7 @@ class Policy(unittest.TestCase):
             project.validate(dict(p, inputs=['../outside']))
 
     def test_container_release_checkouts(self):
-        for name in ('oci', 'docker-dev', 'docker-release', 'docker-upload', 'docker-recover',
+        for name in ('oci', 'companion', 'docker-dev', 'docker-release', 'docker-upload', 'docker-recover',
                      'trivy', 'reserve', 'version-status', 'ubuntu', 'sync-dev', 'validate'):
             jobs = project.yaml(f'.github/workflows/{name}.yml')['jobs']
             for job in jobs.values():
