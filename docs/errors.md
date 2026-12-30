@@ -256,3 +256,5 @@
 | `CI-DESKTOP-012` | The application settings were missing or changed unexpectedly after restart. |
 | `CI-DESKTOP-013` | The installed Flatpak commit differs from the expected build. |
 | `CI-PROFILE-049` | The profile does not specify supported settings files and a display name for resize checks. |
+| `CI-PUBLISH-040` | Android recovery does not match the failed dispatch, original merge or exact caller-only replacement. |
+| `CI-PUBLISH-041` | The Android workflow was called for a non-Android project. |

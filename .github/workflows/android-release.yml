@@ -1,0 +1,78 @@
+name: Release Android packages
+on:
+  workflow_call:
+    inputs:
+      bump: {type: string, required: true}
+      fixes_only: {type: boolean, default: false}
+    secrets:
+      ANDROID_STORE: {required: false}
+      ANDROID_PASSWORD: {required: false}
+permissions:
+  contents: read
+concurrency:
+  group: stable-release
+  queue: max
+jobs:
+  prepare:
+    uses: ./.github/workflows/reserve.yml
+    permissions: {contents: write, actions: read, pull-requests: read}
+    with:
+      bump: ${{ inputs.bump }}
+      fixes_only: ${{ inputs.fixes_only }}
+      android_only: true
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.profile == 'android' && needs.prepare.outputs.ready == 'true'
+    uses: ./.github/workflows/android.yml
+    with:
+      source: ${{ needs.prepare.outputs.commit }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      mode: stable
+      version: ${{ needs.prepare.outputs.tag }}
+      previous: ${{ needs.prepare.outputs.first == 'false' }}
+    secrets:
+      STORE: ${{ secrets.ANDROID_STORE }}
+      PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
+  publish:
+    needs: [prepare, android]
+    permissions: {contents: write, actions: write}
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: distribution-uploads
+      queue: max
+    env:
+      TESTED: ${{ needs.android.outputs.tested }}
+      RID: ${{ needs.prepare.outputs.rid }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/*.[eE][nN][vV]*
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-universal-apk
+          path: dist
+          digest-mismatch: error
+      - run: python3 shared-ci/ci/release.py stage
+      - run: python3 shared-ci/ci/release.py publish
+        env:
+          PUSH_TOKEN: ${{ github.token }}
+  sync:
+    needs: publish
+    permissions: {contents: write, actions: write}
+    uses: ./.github/workflows/sync-dev.yml
+    with:
+      release: true

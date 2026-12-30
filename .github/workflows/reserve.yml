@@ -3,6 +3,7 @@ on:
   workflow_call:
     inputs:
       bump: {type: string, required: true}
+      android_only: {type: boolean, default: false}
       fixes_only: {type: boolean, default: false}
       ubuntu_reports: {type: string, default: ''}
     outputs:
@@ -82,6 +83,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
+          ANDROID_ONLY: ${{ inputs.android_only }}
           UBUNTU_REPORTS: ${{ inputs.ubuntu_reports }}
           FIXES_ONLY: ${{ inputs.fixes_only }}
         run: |
