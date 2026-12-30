@@ -361,7 +361,7 @@ def prepare(p):
                 amd64, arm64 = json.loads(reports)
                 ubuntu_plan = verified_plan(p, dict(amd64=amd64,arm64=arm64), last,
                                             git('rev-parse',last+'^{commit}'), mode=='weekly')
-            if not changed(last,source) and not any(item['refresh'] for item in ubuntu_plan.values()):
+            if not changed(last,source) and not (mode=='weekly' and any(item['refresh'] for item in ubuntu_plan.values())):
                 return print('::notice::No program changes')
         merge = source
         recovery = git('log','-1','--format=%(trailers:key=Android-Recovery,valueonly)',source) if android_only else ''
