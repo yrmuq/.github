@@ -1,10 +1,9 @@
 name: Deploy the signed Flatpak repository
 on:
   workflow_call:
-permissions: {}
+permissions: {contents: read, pages: write, id-token: write}
 jobs:
   deploy:
-    permissions: {contents: read, pages: write, id-token: write}
     runs-on: ubuntu-26.04
     environment:
       name: github-pages
