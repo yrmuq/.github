@@ -20,7 +20,7 @@ class Policy(unittest.TestCase):
 
     def test_container_release_checkouts(self):
         for name in ('oci', 'companion', 'docker-dev', 'docker-release', 'docker-upload', 'docker-recover',
-                     'trivy', 'reserve', 'version-status', 'ubuntu', 'sync-dev', 'validate'):
+                     'trivy', 'trivy-scan', 'reserve', 'version-status', 'ubuntu', 'sync-dev', 'validate'):
             jobs = project.yaml(f'.github/workflows/{name}.yml')['jobs']
             for job in jobs.values():
                 for step in job.get('steps', []):
@@ -30,6 +30,16 @@ class Policy(unittest.TestCase):
                     self.assertIs(options.get('sparse-checkout-cone-mode'), False, name)
                     self.assertIn('!**/*.[eE][nN][vV]*', options['sparse-checkout'].splitlines(), name)
 
+    def test_database_policy_is_shared(self):
+        for name in ('trivy-scan', 'oci','trivy-recheck-release'):
+            jobs = project.yaml(f'.github/workflows/{name}.yml')['jobs']
+            steps = jobs['image' if name=='trivy-recheck-release' else 'scan']['steps']
+            prepare = next(i for i,s in enumerate(steps) if s.get('uses')=='./shared-ci/security')
+            self.assertTrue(steps[prepare+1]['uses'].startswith('aquasecurity/trivy-action@'))
+            self.assertIn('security/database.mjs record',str(steps[prepare+2:]))
+        for name in ('reserve','android-release','docker-release','docker-upload','release','npm-release'):
+            self.assertIn('TRIVY_EVIDENCE_DIR', Path(f'.github/workflows/{name}.yml').read_text())
+
     def test_workflow_pins(self):
         for f in Path('.github/workflows').glob('*.yml'):
             for line in f.read_text().splitlines():
@@ -37,7 +47,7 @@ class Policy(unittest.TestCase):
                     self.assertRegex(line, '@[0-9a-f]{40} # v', f.name)
 
     def test_node_for_shared_checks(self):
-        for workflow, job in [('validate', 'check'), ('trivy', 'scan'), ('oci', 'scan'),
+        for workflow, job in [('validate', 'check'), ('trivy-scan', 'scan'), ('oci', 'scan'),
                               ('reserve', 'prepare'), ('verify-packages', 'gear-lever')]:
             with self.subTest(workflow=workflow):
                 steps = project.yaml(f'.github/workflows/{workflow}.yml')['jobs'][job]['steps']

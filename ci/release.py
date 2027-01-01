@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
+import tempfile
 import tomllib
 import time
 import urllib.error
@@ -13,6 +14,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from assets import api, cleanup, digests, digest, dist, files, releases, repo, upload
+from evidence import Evidence, premerge_records, read_file
 from project import PROGRAM_PATHS, ROOT, changed, git, output, read, require, run
 
 VERSION = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
@@ -310,7 +312,14 @@ def check_premerge(p, first=False, merge=None):
     if p.get('docker', {}).get('image_evidence'):
         from project import docker_targets
         args.extend(['--images', json.dumps(docker_targets(p))])
-    run(*args, env=dict(os.environ, CARGO=str(p['ecosystem']=='cargo').lower()))
+    env = dict(os.environ, CARGO=str(p['ecosystem']=='cargo').lower())
+    if 'TRIVY_EVIDENCE_DIR' not in env:
+        run(*args, env=env)
+        return []
+    with tempfile.TemporaryDirectory(dir=os.getenv('RUNNER_TEMP')) as temporary:
+        path = Path(temporary) / 'premerge.json'
+        run(*args, env=dict(env, TRIVY_PREMERGE_RECORD=str(path)))
+        return premerge_records(read_file(path))
 
 
 def owner_patch(p, last, tag):
@@ -364,6 +373,7 @@ def prepare(p):
             if not changed(last,source) and not (mode=='weekly' and any(item['refresh'] for item in ubuntu_plan.values())):
                 return print('::notice::No program changes')
         merge = source
+        premerge = []
         recovery = git('log','-1','--format=%(trailers:key=Android-Recovery,valueonly)',source) if android_only else ''
         if recovery:
             require(not last and event == 'workflow_dispatch' and mode == 'major' and
@@ -379,12 +389,12 @@ def prepare(p):
             if last or recovery or len(parents)==2:
                 require(len(parents)==2 and git('rev-parse',merge+'^{tree}')==git('rev-parse',parents[1]+'^{tree}'),'CI-PUBLISH-019: Unexpected merge')
                 if recovery:
-                    check_premerge(p, merge=merge)
+                    premerge = check_premerge(p, merge=merge)
                 else:
-                    check_premerge(p)
+                    premerge = check_premerge(p)
             else:
                 require(git('rev-parse','origin/dev')==source,'CI-PUBLISH-020: Unexpected first release')
-                check_premerge(p, first=True)
+                premerge = check_premerge(p, first=True)
         tag=allocate(last,mode,tags+[r['tag_name'] for r in records]+npm_versions(p))
         if mode=='patch' and last and os.environ.get('FIXES_ONLY')!='true':
             require(owner_patch(p,last,tag),'CI-PUBLISH-021: Explicit fixes-only confirmation required')
@@ -393,6 +403,8 @@ def prepare(p):
         state=dict(schema=1,source=source,mode=mode,tag=tag,ref=ref,prior=last,
                    date=datetime.now(timezone.utc).date().isoformat(),
                    revision=git('-C',str(ROOT),'rev-parse','HEAD'),run=os.environ['GITHUB_RUN_ID'])
+        if 'TRIVY_EVIDENCE_DIR' in os.environ:
+            state['premerge_fallback'] = premerge
         if recovery:
             state.update(program_source=merge, failed_dispatch=recovery.split()[1])
         if ubuntu_plan:
@@ -507,6 +519,12 @@ def publish(p, advance_only=False):
     if p['profile']=='desktop':
         require(s.get('deployed'),'CI-PUBLISH-028: Verify Flatpak deployment first')
     require(digests(r)==s['assets'],'CI-PUBLISH-029: Release asset mismatch')
+    gate = Evidence(p, s['commit'], repo, s.get('premerge_fallback'))
+    if gate.enabled and p['profile'] == 'docker':
+        manifest = dist / 'images.json'
+        require(digest(manifest) == s['assets']['images.json'], 'CI-PUBLISH-029: Release asset mismatch')
+        gate.targets(read_file(manifest))
+    gate.check()
     tag=s['tag']
     head=api('git/ref/heads/main')['object']['sha']
     require(head in (source,s['commit']),'CI-PUBLISH-030: main moved; reconcile before publication')
@@ -517,15 +535,20 @@ def publish(p, advance_only=False):
             verified_version(s)
         token=os.getenv('PUSH_TOKEN')
         require(token,'CI-PUBLISH-031: No verified version push identity')
+        gate.check()
         sp.run(['git','-c','http.https://github.com/.extraheader=','-c','credential.helper=!gh auth git-credential',
                 'push','origin',s['commit']+':refs/heads/main'],env=dict(os.environ,GH_TOKEN=token),check=True)
     require(api('git/ref/heads/main')['object']['sha']==s['commit'],'CI-PUBLISH-032: Version commit mismatch')
+    marker = gate.check()
     if advance_only:
         return
     notes='### Changed\n\n- Updated dependencies and security fixes.' if s['mode']=='weekly' else '### Changed\n\n- Updated the stable distribution.'
+    if marker:
+        notes += '\n\n' + marker
     api(f"releases/{s['id']}",'PATCH',dict(tag_name=tag,target_commitish=s['commit'],
         draft=False,prerelease=False,make_latest='true',body=notes))
     live=api('releases/latest')
+    require(not marker or marker in (live.get('body') or ''), 'CI-SCAN-046: Published release lost the Trivy fallback marker')
     require(live['id']==s['id'] and digests(live)==s['assets'] and
             api('git/ref/tags/'+tag)['object']['sha']==s['commit'],'CI-PUBLISH-033: Check published tag and assets')
     complete(p,live)
@@ -539,7 +562,9 @@ if __name__=='__main__':
     elif action=='stage':
         stage(p)
     elif action=='deploying':
-        save(record(),deploying=True)
+        state = record()
+        Evidence(p, state['commit'], repo, state.get('premerge_fallback')).check()
+        save(state,deploying=True)
     elif action=='deployed':
         if api('releases/'+os.environ['RID'])['draft']:
             save(record(),deployed=True)

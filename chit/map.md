@@ -37,3 +37,4 @@
 - `.github/workflows/android-release.yml` publishes verified Android packages without Pages or npm privileges. The reservation checks any first-release caller repair against the original merge and failed dispatch.
 - `ci/n8n/` — stages npm and portable n8n packages, checks the host workflow library, local dependencies, icons, documentation and distinct development identities.
 - `.github/workflows/npm-release.yml` — library delivery with protected version promotion before npm, fresh evidence checks and a 90-day recovery window.
+- `security/action.yml`, `database.mjs` and `needs_java.py` select and verify vulnerability databases. `trivy-scan.yml` and `oci.yml` produce evidence for `premerge.mjs` and `ci/evidence.py`. The scheduled main reports use `trivy-recheck*.yml` and `security/recheck.py` to rescan previously published fallback releases.

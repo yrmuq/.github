@@ -1,5 +1,7 @@
 ## Required Behavior
 
+- Use fresh Trivy data first. A verified fallback must retain its upstream timestamp and stay within 168 hours at scan and release time. Preserve the hidden fallback marker when editing release notes so fresh checks can revisit the exact published revision and images.
+
 - Keep shared workflow entry points compatible during rollout because callers follow main immediately.
 - Do not use project commands in privileged jobs. Project code and build outputs cross a trust boundary before signing.
 - Verify Android signing against the existing public certificate because changing keys prevents in-place upgrades.

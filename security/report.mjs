@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { evidence } from './database.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -23,13 +24,7 @@ export async function scanFindings(
         now - scanned > 24 * 3600000) {
         throw new Error('CI-SCAN-003: The vulnerability report is stale or covers another commit');
     }
-    const database = JSON.parse(await readFile(join(directory, 'database.json'), 'utf8'));
-    const updated = Date.parse(database.UpdatedAt);
-    const expires = Date.parse(database.NextUpdate);
-    if (!Number.isFinite(updated) || !Number.isFinite(expires) ||
-        updated > scanned || scanned - updated > 48 * 3600000 || expires < scanned) {
-        throw new Error('CI-SCAN-004: The vulnerability report used stale or unverified data');
-    }
+    await evidence(directory, scanned, now);
     const raw = JSON.parse(await readFile(join(directory, 'trivy.json'), 'utf8'));
     if (allowEmpty && raw.SchemaVersion === 2 && raw.Results === undefined) {
         raw.Results = [];

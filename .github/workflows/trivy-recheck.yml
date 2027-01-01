@@ -1,0 +1,63 @@
+name: Check for published Trivy fallbacks
+on:
+  workflow_call:
+    inputs:
+      revision: {type: string, default: main}
+      android: {type: boolean, default: false}
+      cargo: {type: boolean, default: false}
+      extended: {type: boolean, default: false}
+permissions: {contents: read}
+
+jobs:
+  plan:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.event.inputs.premerge != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+      invalid: ${{ steps.plan.outputs.invalid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/
+            /security/
+            /desktop/install.sh
+            !**/*.[eE][nN][vV]*
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 shared-ci/security/recheck.py plan
+  invalid:
+    needs: plan
+    if: needs.plan.outputs.invalid != '0'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo 'CI-SCAN-050: See the affected releases in the planning step.'
+          exit 1
+  release:
+    needs: plan
+    if: needs.plan.outputs.releases != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.releases) }}
+    uses: ./.github/workflows/trivy-recheck-release.yml
+    with:
+      revision: ${{ inputs.revision }}
+      android: ${{ inputs.android }}
+      cargo: ${{ inputs.cargo }}
+      extended: ${{ inputs.extended }}
+      release: ${{ matrix.release }}
+      source: ${{ matrix.source }}
+      fingerprint: ${{ matrix.fingerprint }}

@@ -84,6 +84,8 @@ jobs:
       COMMIT: ${{ needs.prepare.outputs.commit }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Require exact scan reports at publication
+        run: echo "TRIVY_EVIDENCE_DIR=$RUNNER_TEMP/trivy-report" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.commit }}
@@ -258,6 +260,8 @@ jobs:
       COMMIT: ${{ needs.prepare.outputs.commit }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Require exact scan reports at publication
+        run: echo "TRIVY_EVIDENCE_DIR=$RUNNER_TEMP/trivy-report" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.commit }}
