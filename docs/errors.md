@@ -241,6 +241,23 @@
 | `CI-DOCKER-005` | Image verification switches must be boolean and single-stage inventory requires a named refresh stage. |
 | `CI-DOCKER-006` | The recovery script must be a declared shell script input. |
 | `CI-SCAN-018` | The retained image report does not match the pre-merge source, variant, digest format or architecture. |
+| `CI-SCAN-019` | No verified copy of a required Trivy database is available within seven days. |
+| `CI-SCAN-020` | A database receipt, source, file, inventory or version could not be verified. |
+| `CI-SCAN-021` | A deferred release scan still needs a fresh database. |
+| `CI-SCAN-022` | Could not inspect the scan target for Java archives. |
+| `CI-SCAN-040` | A required Trivy evidence file is missing, unreadable or invalid. |
+| `CI-SCAN-041` | Scan timestamps or the scanned source do not match the release. |
+| `CI-SCAN-042` | Trivy database timestamps are invalid or newer than the scan. |
+| `CI-SCAN-043` | A scanned database exceeds 168 hours of age at publication. |
+| `CI-SCAN-044` | Scanned Docker metadata or target digests differ from the release. |
+| `CI-SCAN-045` | Invalid pre-merge fallback record. |
+| `CI-SCAN-046` | The published release is missing its Trivy fallback marker. |
+| `CI-SCAN-050` | The published release contains an invalid or duplicate Trivy fallback marker. |
+| `CI-SCAN-051` | The published fallback release, source or tag changed before verification. |
+| `CI-SCAN-052` | The fallback image references differ from the published image manifest or its checksum. |
+| `CI-SCAN-053` | Required source or image rescan evidence is incomplete or covers a different release. |
+| `CI-SCAN-054` | A fallback rescan still needs a fresh vulnerability database. |
+| `CI-SCAN-055` | Only a scheduled or manual report on main can confirm a fallback rescan. |
 | `CI-APT-027` | Single-stage package tracking requires exactly one Ubuntu stage. |
 | `CI-APT-026` | The fixture builder lacks its test tool or the tool leaked into the runtime image. |
 | `CI-PROFILE-042` | Development desktop packages need numbering, a stable title and a separate application ID. |

@@ -1,0 +1,37 @@
+name: Prepare verified Trivy databases
+description: Refresh through official registries before considering a bounded fallback
+runs:
+  using: composite
+  steps:
+    - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+      with:
+        version: v0.70.0
+    - id: need
+      shell: bash
+      run: |
+        set -euo pipefail
+        name=standard
+        if python3 "$GITHUB_ACTION_PATH/needs_java.py"; then name=java; else test "$?" = 1; fi
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/verified-trivy
+        key: verified-db-v1-${{ steps.need.outputs.name }}-lookup
+        restore-keys: |
+          verified-db-v1-${{ steps.need.outputs.name }}-
+    - id: db
+      shell: bash
+      env:
+        TRIVY_DISABLE_TELEMETRY: 'true'
+        TRIVY_SKIP_VERSION_CHECK: 'true'
+        NEED: ${{ steps.need.outputs.name }}
+      run: |
+        set -euo pipefail
+        node "$GITHUB_ACTION_PATH/database.mjs" prepare "$NEED"
+        echo 'TRIVY_SKIP_DB_UPDATE=true' >> "$GITHUB_ENV"
+        echo 'TRIVY_SKIP_JAVA_DB_UPDATE=true' >> "$GITHUB_ENV"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+      with:
+        path: ${{ runner.temp }}/verified-trivy
+        key: verified-db-v1-${{ steps.need.outputs.name }}-${{ steps.db.outputs.key }}

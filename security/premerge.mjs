@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { evidence } from './database.mjs';
 import { scanFindings } from './report.mjs';
 
 const repository = process.env.GITHUB_REPOSITORY;
@@ -23,6 +24,9 @@ try {
     run('gh', 'run', 'download', String(scan.id), '--name', 'trivy-report', '--dir', report);
     const cargo = process.env.CARGO !== 'false';
     await scanFindings(report, dev, mergedAt, cargo, !cargo && !hasLockfiles);
+    const collect = directory => evidence(directory,
+        Date.parse(readFileSync(join(directory,'scanned-at'),'utf8')), mergedAt);
+    const fallback = await collect(report);
     const images = process.argv.indexOf('--images');
     if (images !== -1) {
         for (const { variant, arch } of JSON.parse(process.argv[images + 1])) {
@@ -37,8 +41,10 @@ try {
                 throw new Error('CI-SCAN-018: Unexpected image evidence for ' + name);
             }
             await scanFindings(dir, dev, mergedAt, false, false);
+            fallback.push(...await collect(dir));
         }
     }
+    if (process.env.TRIVY_PREMERGE_RECORD) writeFileSync(process.env.TRIVY_PREMERGE_RECORD, JSON.stringify(fallback));
 } finally {
     rmSync(report, { recursive: true, force: true });
 }

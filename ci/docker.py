@@ -8,6 +8,7 @@ import subprocess as sp
 import sys
 from registry import archive_folder, check_pull, manifests
 from assets import api, digest, repo
+from evidence import Evidence
 from project import docker_targets, output, read, require, run
 
 project=read()
@@ -72,10 +73,13 @@ def build():
 
 
 def publish():
+    gate = None
     if mode=='dev':
         require(api('git/ref/heads/dev')['object']['sha']==commit,'CI-OCI-002: Stale dev image')
     else:
         require(re.fullmatch(r'v\d+\.\d+\.\d+',version) and mode=='stable','CI-OCI-003: Wrong release mode')
+        gate = Evidence(project, commit, repo)
+        gate.check()
     run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
     results={}
     for variant in spec['variants']:
@@ -89,10 +93,15 @@ def publish():
             item=json.loads((folder/'metadata.json').read_text())
             tar=folder/'image.tar'
             require((variant,arch,commit,digest(tar))==(item['variant'],item['arch'],item['commit'],item['archive']),'CI-OCI-004: Image mismatch')
+            if gate:
+                gate.archive(variant, arch, item)
+                gate.check()
             ref=image+'@'+item['digest']
             run('skopeo','copy','--preserve-digests','oci-archive:'+str(tar),'docker://'+ref)
             refs.append(ref)
         tags=['dev'] if mode=='dev' else [version,commit]
+        if gate:
+            gate.check()
         run('docker','buildx','imagetools','create',*[v for tag in tags for v in ['-t',image+':'+tag]],*refs)
         def verify(tag):
             require(manifests(image,tag)==sorted(refs),'CI-OCI-005: Wrong manifest')
@@ -101,6 +110,7 @@ def publish():
         for tag in tags:
             verify(tag)
         if mode=='stable' and os.getenv('DEFER_LATEST')!='true':
+            gate.check()
             run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+version)
             verify('latest')
         results[image]=refs
@@ -112,9 +122,12 @@ def promote():
     records = Path('images.json')
     latest = api('releases/latest')
     targets = verified_targets(latest, records, version, commit, registry, spec['variants'])
+    gate = Evidence(project, commit, repo)
+    gate.targets(targets)
     run('docker','login','ghcr.io','-u',os.environ['GITHUB_ACTOR'],'--password-stdin',input=os.environ['GH_TOKEN'])
     for image, refs in targets.items():
         require(api('releases/latest')['id']==latest['id'], 'CI-OCI-006: A newer release exists')
+        gate.check()
         run('docker','buildx','imagetools','create','-t',image+':latest',image+':'+version)
         require(manifests(image,'latest')==sorted(refs),'CI-OCI-007: Wrong promoted manifest')
 

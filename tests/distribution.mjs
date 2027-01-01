@@ -125,3 +125,70 @@ test('a fixable HIGH in an OCI image blocks pre-merge and release but stays visi
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+import { assess, evidence, newest } from '../security/database.mjs';
+test('Trivy never resets the age of downloaded or restored databases', async () => {
+    const now = Date.parse('2027-01-01T12:00:00Z');
+    const ago = hours => new Date(now - hours * 3600000).toISOString();
+    const meta = {UpdatedAt:ago(168),NextUpdate:ago(144),DownloadedAt:ago(0)};
+    assert.equal(assess(meta,now,now).fallback,true);
+    assert.throws(()=>assess(meta,now,now+1), /CI-SCAN-004/);
+    assert.throws(()=>assess(meta,now-1,now+1), /CI-SCAN-004/);
+    for(const UpdatedAt of [null,'2026-12-31','',ago(-1),'2026-12-32T12:00:00Z',meta.NextUpdate]) {
+        assert.throws(()=>assess({...meta,UpdatedAt},now,now), /CI-SCAN-004/);
+    }
+    const best = newest([null,assess(meta,now,now),assess({...meta,UpdatedAt:ago(32),NextUpdate:ago(8)},now,now)]);
+    assert.equal(best.hours,32);
+    assert.equal(assess({UpdatedAt:ago(2),NextUpdate:ago(-1)},now,now).fallback,false);
+    const dir = await mkdtemp(join(tmpdir(),'trivy-check-'));
+    try {
+        await writeFile(join(dir,'database.json'), JSON.stringify(meta));
+        await assert.rejects(evidence(dir,now,now),/CI-SCAN-020/);
+        const copy = {...meta,Version:2,Source:'ghcr.io/aquasecurity',Digest:'a'.repeat(64),Fallback:true};
+        await writeFile(join(dir,'database.json'),JSON.stringify(copy));
+        assert.equal((await evidence(dir,now,now))[0].UpdatedAt,meta.UpdatedAt);
+        await writeFile(join(dir,'databases.json'),JSON.stringify(['trivy','java']));
+        await assert.rejects(evidence(dir,now,now),/ENOENT/);
+        await writeFile(join(dir,'java-database.json'),JSON.stringify({...copy,Version:1}));
+        assert.equal((await evidence(dir,now,now)).length,2);
+    } finally { await rm(dir,{recursive:true,force:true}); }
+});
+
+test('an out-of-date mirror triggers alternate sources, then a verified cache, never a stale report', async () => {
+    const directory = await mkdtemp(join(tmpdir(),'trivy-sources-'));
+    try {
+        const { mkdir } = await import('node:fs/promises');
+        const cli = join(directory,'trivy');
+        const output = join(directory,'report');
+        await mkdir(output);
+        await writeFile(cli, `#!/usr/bin/env node
+const fs = require('node:fs')
+if (process.env.TEST_OFFLINE) process.exit(1)
+const src = process.argv.at(-1)
+const java = src.endsWith(':1')
+const dest = process.argv[process.argv.indexOf('--cache-dir')+1] + (java ? '/java-db' : '/db')
+fs.mkdirSync(dest)
+const age = src.startsWith('mirror.') ? 36 : src.startsWith('ghcr.') ? 29 : 32
+const updated = Date.now() - age * 3600000
+fs.writeFileSync(dest+'/metadata.json',JSON.stringify({Version:java?1:2,
+    UpdatedAt:new Date(updated),NextUpdate:new Date(updated+24*3600000)}))
+fs.writeFileSync(dest+(java?'/trivy-java.db':'/trivy.db'),src)
+`,{mode:0o700});
+        const env = { PATH:directory+':'+process.env.PATH, RUNNER_TEMP:directory,
+            GITHUB_OUTPUT:join(directory,'outputs'), GITHUB_STEP_SUMMARY:join(directory,'summary') };
+        const run = (...args) => execFileSync(process.execPath,['security/database.mjs',...args],{env,stdio:'pipe'});
+        run('prepare','java');
+        run('record',output);
+        const db = async file => JSON.parse(await readFile(join(output,file),'utf8'));
+        assert.equal((await db('database.json')).Source,'ghcr.io/aquasecurity');
+        assert.equal((await db('java-database.json')).Fallback,true);
+        env.TEST_OFFLINE='1';
+        run('prepare','java');
+        run('record',output);
+        assert.equal((await db('database.json')).Cached,true);
+        env.TRIVY_REQUIRE_FRESH='true';
+        assert.throws(()=>run('record',output), /CI-SCAN-021/);
+        await writeFile(join(directory,'verified-trivy','db','trivy.db'),'changed');
+        assert.throws(()=>run('prepare','standard'), /CI-SCAN-019/);
+    } finally {await rm(directory,{recursive:true,force:true});}
+});

@@ -1,0 +1,176 @@
+name: Rescan a published release with fresh Trivy databases
+on:
+  workflow_call:
+    inputs:
+      revision: {type: string, default: main}
+      android: {type: boolean, default: false}
+      cargo: {type: boolean, default: false}
+      extended: {type: boolean, default: false}
+      release: {type: number, required: true}
+      source: {type: string, required: true}
+      fingerprint: {type: string, required: true}
+permissions: {contents: read}
+env:
+  RELEASE_ID: ${{ inputs.release }}
+  SOURCE_SHA: ${{ inputs.source }}
+  FINGERPRINT: ${{ inputs.fingerprint }}
+  RECEIPT: trivy-rechecked-v1-${{ github.repository_id }}-${{ inputs.release }}-${{ inputs.source }}-${{ inputs.fingerprint }}
+
+jobs:
+  check:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.event.inputs.premerge != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      pending: ${{ steps.check.outputs.pending }}
+      images: ${{ steps.check.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/
+            /security/
+            /desktop/install.sh
+            !**/*.[eE][nN][vV]*
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: receipt
+        with:
+          path: ${{ runner.temp }}/trivy-recheck.json
+          key: ${{ env.RECEIPT }}
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_HIT: ${{ steps.receipt.outputs.cache-hit }}
+        run: python3 shared-ci/security/recheck.py check
+  source:
+    needs: check
+    if: needs.check.outputs.pending == 'true'
+    uses: ./.github/workflows/trivy-scan.yml
+    with:
+      source_sha: ${{ inputs.source }}
+      revision: ${{ inputs.revision }}
+      recheck: ${{ format('{0}', inputs.release) }}
+      android: ${{ inputs.android }}
+      cargo: ${{ inputs.cargo }}
+      extended: ${{ inputs.extended }}
+  image:
+    needs: check
+    if: needs.check.outputs.pending == 'true' && needs.check.outputs.images != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.check.outputs.images) }}
+    env:
+      IMAGE: ${{ matrix.image }}
+      TRIVY_SKIP_VERSION_CHECK: 'true'
+      TRIVY_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/
+            /security/
+            /desktop/install.sh
+            !**/*.[eE][nN][vV]*
+      - name: Read the exact published platform manifest without rebuilding
+        run: |
+          mkdir report
+          sh shared-ci/desktop/install.sh skopeo
+          skopeo copy --src-no-creds --preserve-digests "docker://$IMAGE" oci:oci
+          test "$(jq -er '.manifests | select(length == 1) | .[0].digest' oci/index.json)" = "${IMAGE##*@}"
+          skopeo inspect --config oci:oci > "$RUNNER_TEMP/config.json"
+          jq -e --arg sha "$SOURCE_SHA" '.config.Labels["org.opencontainers.image.revision"] == $sha' "$RUNNER_TEMP/config.json"
+          printf '%s\n' "$IMAGE" > report/image-ref
+          printf '%s\n' "$SOURCE_SHA" > report/source-sha
+          printf '### Published fallback image\n%s\n\n' "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./shared-ci/security
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: /dev/null
+          TRIVY_SKIP_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: 'true'
+          scan-type: image
+          input: oci
+          format: json
+          list-all-pkgs: 'true'
+          scanners: vuln
+          cache: 'false'
+          cache-dir: ${{ runner.temp }}/trivy-cache
+          output: report/trivy.json
+      - name: Require a fresh scan and report all severities
+        env:
+          TRIVY_REQUIRE_FRESH: 'true'
+          CARGO: 'false'
+        run: |
+          node shared-ci/security/database.mjs record report
+          jq -e --slurpfile c "$RUNNER_TEMP/config.json" '.Metadata.ImageConfig.architecture == $c[0].architecture and
+            ($c[0].architecture == "amd64" or $c[0].architecture == "arm64")' report/trivy.json
+          echo '[]' > report/policy.json
+          node shared-ci/security/report.mjs report report "$SOURCE_SHA" report/findings.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rechecked-image-${{ inputs.release }}-${{ strategy.job-index }}
+          path: report/
+          if-no-files-found: error
+          overwrite: true
+  confirm:
+    needs: [check, source, image]
+    if: >-
+      always() && !cancelled() && needs.check.result == 'success' && needs.check.outputs.pending == 'true' &&
+      needs.source.result == 'success' &&
+      (needs.image.result == 'success' || needs.check.outputs.images == '[]')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yrmuq/.github
+          ref: ${{ inputs.revision }}
+          path: shared-ci
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/
+            /security/
+            /desktop/install.sh
+            !**/*.[eE][nN][vV]*
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-report-${{ inputs.release }}
+          path: ${{ runner.temp }}/proof/source
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.check.outputs.images != '[]'
+        with:
+          pattern: rechecked-image-${{ inputs.release }}-*
+          path: ${{ runner.temp }}/proof/images
+          digest-mismatch: error
+      - name: Verify complete coverage before remembering this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCANNED_SHA: ${{ needs.source.outputs.source_sha }}
+        run: python3 shared-ci/security/recheck.py confirm
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-recheck.json
+          key: ${{ env.RECEIPT }}

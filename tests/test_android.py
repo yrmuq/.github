@@ -42,7 +42,7 @@ class Android(unittest.TestCase):
         self.assertNotIn('concurrency',jobs['sign'])
 
     def test_android_security(self):
-        jobs=yaml('.github/workflows/trivy.yml')['jobs']
+        jobs=yaml('.github/workflows/trivy-scan.yml')['jobs']
         self.assertIn('androidDependencyReport',str(jobs['dependencies']))
         self.assertIn('resolved/gradle.lockfile',str(jobs['scan']))
         import recovery

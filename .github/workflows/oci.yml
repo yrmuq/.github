@@ -156,10 +156,12 @@ jobs:
           mkdir report oci
           python3 -c 'import tarfile; tarfile.open("image.tar").extractall("oci",filter="data")'
           test "$(jq -er '.manifests | select(length == 1) | .[0].digest' oci/index.json)" = "$(jq -r .digest metadata.json)"
+      - uses: ./shared-ci/security
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
           TRIVY_IGNOREFILE: /dev/null
         with:
+          skip-setup-trivy: 'true'
           scan-type: image
           input: oci
           format: json
@@ -177,8 +179,7 @@ jobs:
                 inputs.weekly && 'weekly' || 'release' }}
         run: |
           trivy convert --format sarif --ignorefile /dev/null --output report/trivy.sarif report/trivy.json
-          cp "$RUNNER_TEMP/trivy-cache/db/metadata.json" report/database.json
-          date -u +%FT%TZ > report/scanned-at
+          node shared-ci/security/database.mjs record report
           cp metadata.json report/metadata.json
           echo "$COMMIT" > report/source-sha
           echo '[]' > report/policy.json
