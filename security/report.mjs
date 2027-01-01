@@ -16,6 +16,7 @@ export async function scanFindings(
     now = Date.now(),
     cargo = process.env.CARGO !== 'false',
     allowEmpty = process.env.ALLOW_EMPTY === 'true',
+    fallback = [],
 ) {
     const source = (await readFile(join(directory, 'source-sha'), 'utf8')).trim();
     const scanned = Date.parse((await readFile(join(directory, 'scanned-at'), 'utf8')).trim());
@@ -24,7 +25,7 @@ export async function scanFindings(
         now - scanned > 24 * 3600000) {
         throw new Error('CI-SCAN-003: The vulnerability report is stale or covers another commit');
     }
-    await evidence(directory, scanned, now);
+    fallback.push(...await evidence(directory, scanned, now));
     const raw = JSON.parse(await readFile(join(directory, 'trivy.json'), 'utf8'));
     if (allowEmpty && raw.SchemaVersion === 2 && raw.Results === undefined) {
         raw.Results = [];

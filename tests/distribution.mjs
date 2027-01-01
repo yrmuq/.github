@@ -21,6 +21,17 @@ test('a report must cover the selected commit and include the Cargo package targ
             SchemaVersion: 2, Results: [{ Type: 'cargo', Target: 'Cargo.lock', Packages: [{ Name: 'test' }] }],
         }));
         assert.deepEqual(await scanFindings(directory, sha), []);
+        // The timestamp file written by CI ends in a newline. Collect both reports using
+        // the same parsed timestamp that was used to check the report age.
+        const fallback = [];
+        const UpdatedAt = new Date(Date.now() - 3600000).toISOString();
+        const NextUpdate = new Date(Date.now() - 1200000).toISOString();
+        await writeFile(join(directory, 'database.json'), JSON.stringify({
+            UpdatedAt, NextUpdate, Fallback:true, Digest:'b'.repeat(64), Source:'mirror.gcr.io/aquasec',
+        }));
+        await scanFindings(directory, sha, Date.now(), true, false, fallback);
+        await scanFindings(directory, sha, Date.now(), false, false, fallback);
+        assert.deepEqual(fallback, Array(2).fill({name:'trivy', UpdatedAt, NextUpdate}));
         await assert.rejects(() => scanFindings(directory, 'b'.repeat(40)), /another commit/);
         await writeFile(path, '{"SchemaVersion":2,"Results":[]}');
         await assert.rejects(() => scanFindings(directory, sha), /did not cover/);
